@@ -3,11 +3,11 @@ from django.http import HttpResponse, JsonResponse
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin, UserPassesTestMixin
 from django.core.paginator import Paginator
-from django.db.models import Q, Count
+from django.db.models import Q, F, Value, Count, Sum, Case, When
 from django.db import transaction
-from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth.decorators import login_required
-from django.core.mail import send_mail
+from django.core.mail import send_mail, EmailMultiAlternatives
 from django.template.loader import render_to_string
 from .pdf_generators import (
     generate_contractor_pdf,
@@ -75,6 +75,112 @@ from .services.performance_service import (
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
+
+
+# ==========================================================
+# STANDALONE EMAIL HELPERS (NO NotificationService)
+# ==========================================================
+
+def send_onboarding_request_email(portal_user, assignment, temporary_password, login_url, cc_email=None, prequal_questions=None, document_requirements=None):
+    """Standalone helper to send onboarding credentials."""
+    if not portal_user or not portal_user.email or not assignment:
+        return False
+    
+    contractor = assignment.onboarding.contractor
+    subject = f"EHS-360 Contractor Portal Access - {contractor.contractor_name}"
+    
+    context = {
+        'portal_user': portal_user,
+        'assignment': assignment,
+        'contractor': contractor,
+        'onboarding': assignment.onboarding,
+        'temporary_password': temporary_password,
+        'login_url': login_url,
+        'prequal_questions': prequal_questions or [],
+        'document_requirements': document_requirements or [],
+    }
+    
+    text_body = f"""
+Hello {portal_user.name},
+
+You have been assigned an onboarding task in the EHS-360 Contractor Portal.
+Login URL: {login_url}
+Email: {portal_user.email}
+Password: {temporary_password}
+
+Please complete your onboarding tasks.
+"""
+    
+    try:
+        html_body = render_to_string('contractor/emails/onboarding_request_email.html', context)
+        cc = [cc_email.strip().lower()] if cc_email and cc_email.strip().lower() != portal_user.email.lower() else []
+        
+        email = EmailMultiAlternatives(
+            subject=subject, body=text_body, from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[portal_user.email], cc=cc, reply_to=[settings.DEFAULT_FROM_EMAIL]
+        )
+        email.attach_alternative(html_body, 'text/html')
+        email.send(fail_silently=False)
+        return True
+    except Exception as e:
+        logger.error(f"Failed to send onboarding email to {portal_user.email}: {e}")
+        return False
+
+
+def send_onboarding_approved_email(portal_user, contractor, approved_by, approved_at):
+    """Standalone helper for approval email."""
+    subject = f"✅ Onboarding Approved - {contractor.contractor_name}"
+    context = {
+        'portal_user': portal_user,
+        'contractor': contractor,
+        'approved_by': approved_by.get_full_name() if approved_by else 'System',
+        'approved_at': approved_at,
+    }
+    text_body = f"Hello {portal_user.name},\n\nCongratulations! Your onboarding request for {contractor.contractor_name} has been APPROVED.\n"
+    
+    try:
+        html_body = render_to_string('contractor/emails/onboarding_approved_email.html', context)
+        email = EmailMultiAlternatives(
+            subject=subject, body=text_body, from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[portal_user.email], reply_to=[settings.DEFAULT_FROM_EMAIL]
+        )
+        email.attach_alternative(html_body, 'text/html')
+        email.send(fail_silently=False)
+        return True
+    except Exception as e:
+        logger.error(f"Failed to send approval email to {portal_user.email}: {e}")
+        return False
+
+
+def send_onboarding_rejected_email(portal_user, contractor, rejected_at, rejection_reason=None):
+    """Standalone helper for rejection email."""
+    subject = f"❌ Onboarding Rejected - {contractor.contractor_name}"
+    reason_text = rejection_reason or 'Please contact your EHS administrator for details.'
+    
+    site_url = getattr(settings, 'SITE_URL', 'http://localhost:8000').rstrip('/')
+    login_url = f"{site_url}{reverse('contractor:portal_login')}"
+    
+    context = {
+        'portal_user': portal_user,
+        'contractor': contractor,
+        'rejected_at': rejected_at,
+        'rejection_reason': reason_text,
+        'login_url': login_url,
+    }
+    text_body = f"Hello {portal_user.name},\n\nYour onboarding request for {contractor.contractor_name} has been REJECTED.\nReason: {reason_text}\n"
+    
+    try:
+        html_body = render_to_string('contractor/emails/onboarding_rejected_email.html', context)
+        email = EmailMultiAlternatives(
+            subject=subject, body=text_body, from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[portal_user.email], reply_to=[settings.DEFAULT_FROM_EMAIL]
+        )
+        email.attach_alternative(html_body, 'text/html')
+        email.send(fail_silently=False)
+        return True
+    except Exception as e:
+        logger.error(f"Failed to send rejection email to {portal_user.email}: {e}")
+        return False
 
 
 # ==========================================================
@@ -280,10 +386,9 @@ class ContractorOnboardingView(LoginRequiredMixin, View):
     template_name = 'contractor/contractor_onboarding_form.html'
 
     def get(self, request):
-        contractors = Contractor.objects.filter(is_active=True).order_by('contractor_name')
+        contractors = Contractor.objects.filter(is_active=True).order_by('-created_at')
         prequal_questions = PreQualificationQuestion.objects.filter(is_active=True).order_by('sequence')
         documents = DocumentType.objects.filter(is_active=True).order_by('name')
-
         context = {
             'contractors': contractors,
             'prequal_questions': prequal_questions,
@@ -361,7 +466,7 @@ class ContractorOnboardingView(LoginRequiredMixin, View):
             contractor=contractor,
             ehs_officer=internal_ehs_officer,
             pre_qualification_answers={
-                str(question.id): False
+                str(question.id): ''
                 for question in prequal_questions_list
             },
             notes=notes,
@@ -515,7 +620,8 @@ class ContractorOnboardingView(LoginRequiredMixin, View):
                 to_email = contact_email
                 cc_email = None
 
-            email_sent = NotificationService.send_contractor_onboarding_email(
+            # REPLACED NOTIFICATIONSERVICE CALL WITH STANDALONE HELPER
+            email_sent = send_onboarding_request_email(
                 portal_user=portal_user,
                 assignment=assignment,
                 temporary_password=temporary_password,
@@ -533,22 +639,21 @@ class ContractorOnboardingView(LoginRequiredMixin, View):
         if emails_failed == 0:
             messages.success(
                 request,
-                f"Contractor onboarding created successfully. "
-                f"{emails_sent} portal email(s) sent."
+                f"Onboarding request for \"{contractor.contractor_name}\" has been created "
+                f"and portal access emails were sent successfully."
             )
         else:
             messages.warning(
                 request,
-                f"Contractor onboarding created successfully, "
-                f"but {emails_failed} portal email(s) could not be sent."
+                f"Onboarding request for \"{contractor.contractor_name}\" was created, "
+                f"but {emails_failed} portal email(s) failed to send. "
+                f"Please resend credentials manually."
             )
 
         return redirect(
             'contractor:onboarding_detail',
             pk=onboarding.pk
         )
-
-
 class OnboardingListView(LoginRequiredMixin, ListView):
     """
     Display list of all onboarding requests.
@@ -611,20 +716,20 @@ class OnboardingDetailView(LoginRequiredMixin, DetailView):
         context['document_requirements'] = document_requirements
 
         prequal_questions = []
-
-        if onboarding.pre_qualification_answers:
-            for q_id, answer in onboarding.pre_qualification_answers.items():
+        if isinstance(onboarding.pre_qualification_answers, dict):
+            for q_id, raw in onboarding.pre_qualification_answers.items():
                 try:
                     question = PreQualificationQuestion.objects.get(id=int(q_id))
-
-                    prequal_questions.append({
-                        'question': question,
-                        'answer': answer if not isinstance(answer, bool) else None,
-                        'is_answered': bool(answer and str(answer).strip()) if not isinstance(answer, bool) else (answer is not None),
-                    })
                 except (PreQualificationQuestion.DoesNotExist, ValueError):
-                    pass
+                    continue
 
+                answer = raw if isinstance(raw, str) else ''
+
+                prequal_questions.append({
+                    'question': question,
+                    'answer': answer,
+                    'is_answered': bool(answer.strip()),
+                })
         context['prequal_questions'] = prequal_questions
 
         context['can_approve'] = (
@@ -654,26 +759,32 @@ class OnboardingReviewView(LoginRequiredMixin, View):
         onboarding = get_object_or_404(OnboardingRequest, pk=onboarding_id)
 
         questions_with_answers = []
-        if onboarding.pre_qualification_answers:
-            for q_id, answer in onboarding.pre_qualification_answers.items():
+        answers = onboarding.pre_qualification_answers
+
+        if isinstance(answers, dict):
+            for q_id, raw in answers.items():
                 try:
                     question = PreQualificationQuestion.objects.get(id=int(q_id))
-                    is_answered = bool(answer and str(answer).strip()) if not isinstance(answer, bool) else (answer is not None)
-
-                    remark = ''
-                    if hasattr(onboarding, 'question_remarks') and onboarding.question_remarks:
-                        remark = onboarding.question_remarks.get(str(q_id), '')
-
-                    questions_with_answers.append({
-                        'question': question,
-                        'answer': answer if not isinstance(answer, bool) else '',
-                        'is_answered': is_answered,
-                        'remark': remark,
-                    })
                 except (PreQualificationQuestion.DoesNotExist, ValueError):
-                    pass
+                    continue
 
-        document_requirements = onboarding.document_requirements.select_related('document_type').all()
+                # Normalize legacy bool / None → ''
+                answer = raw if isinstance(raw, str) else ''
+
+                remark = ''
+                if hasattr(onboarding, 'question_remarks') and onboarding.question_remarks:
+                    remark = onboarding.question_remarks.get(str(q_id), '')
+
+                questions_with_answers.append({
+                    'question': question,
+                    'answer': answer,
+                    'is_answered': bool(answer.strip()),
+                    'remark': remark,
+                })
+
+        document_requirements = onboarding.document_requirements.select_related(
+            'document_type'
+        ).all()
 
         context = {
             'onboarding': onboarding,
@@ -691,56 +802,71 @@ class OnboardingReviewView(LoginRequiredMixin, View):
         action = request.POST.get('action')
         rejection_reason = request.POST.get('rejection_reason', '').strip()
 
-        if not hasattr(onboarding, 'question_remarks') or onboarding.question_remarks is None:
+        # ---------------------------------------------------------
+        # RESET old remarks so stale feedback can't survive
+        # ---------------------------------------------------------
+        if not isinstance(onboarding.question_remarks, dict):
             onboarding.question_remarks = {}
+
+        # Start fresh — only remarks submitted THIS round survive
+        new_question_remarks = {}
 
         for key, value in request.POST.items():
             if key.startswith('question_remark_'):
                 question_id = key.replace('question_remark_', '')
                 if question_id.isdigit():
-                    onboarding.question_remarks[question_id] = value.strip()
+                    cleaned = value.strip()
+                    if cleaned:  # only store non-empty remarks
+                        new_question_remarks[question_id] = cleaned
 
-        for key, value in request.POST.items():
-            if key.startswith('document_remark_'):
-                doc_id = key.replace('document_remark_', '')
-                if doc_id.isdigit():
-                    try:
-                        doc = OnboardingDocumentRequirement.objects.get(id=doc_id)
-                        doc.comments = value.strip()
-                        doc.save()
-                    except OnboardingDocumentRequirement.DoesNotExist:
-                        pass
+        onboarding.question_remarks = new_question_remarks
+
+        # ---------------------------------------------------------
+        # Same for document remarks: clear first, then write new
+        # ---------------------------------------------------------
+        for doc in onboarding.document_requirements.all():
+            new_comment = ''
+            key = f'document_remark_{doc.id}'
+            if key in request.POST:
+                new_comment = request.POST.get(key, '').strip()
+
+            # Always overwrite — empty string wipes the old remark
+            if doc.comments != new_comment:
+                doc.comments = new_comment
+                doc.save(update_fields=['comments'])
 
         if action == 'approve':
             onboarding.status = 'APPROVED'
             onboarding.approved_by = request.user
             onboarding.approved_at = timezone.now()
             onboarding.save()
-
             self.send_approval_email(onboarding)
-
-            messages.success(request, f'Onboarding for "{onboarding.contractor.contractor_name}" has been approved!')
+            messages.success(
+                request,
+                f'Onboarding for "{onboarding.contractor.contractor_name}" has been approved!'
+            )
             return redirect('contractor:onboarding_detail', pk=onboarding.pk)
 
         elif action == 'reject':
             onboarding.status = 'REJECTED'
             onboarding.rejection_reason = rejection_reason
             onboarding.save()
-
             self.send_rejection_email(onboarding)
-
-            messages.warning(request, f'Onboarding for "{onboarding.contractor.contractor_name}" has been rejected.')
+            messages.warning(
+                request,
+                f'Onboarding for "{onboarding.contractor.contractor_name}" has been rejected.'
+            )
             return redirect('contractor:onboarding_detail', pk=onboarding.pk)
 
         return redirect('contractor:onboarding_detail', pk=onboarding.pk)
-
     def send_approval_email(self, onboarding):
         contractor = onboarding.contractor
-        portal_users = ContractorPortalUser.objects.filter(contractor=contractor, is_active=True)
-
+        portal_users = ContractorPortalUser.objects.filter(
+            contractor=contractor, is_active=True
+        )
         for portal_user in portal_users:
             try:
-                NotificationService.send_contractor_onboarding_approved_email(
+                send_onboarding_approved_email(
                     portal_user=portal_user,
                     contractor=contractor,
                     approved_by=onboarding.approved_by,
@@ -751,11 +877,12 @@ class OnboardingReviewView(LoginRequiredMixin, View):
 
     def send_rejection_email(self, onboarding):
         contractor = onboarding.contractor
-        portal_users = ContractorPortalUser.objects.filter(contractor=contractor, is_active=True)
-
+        portal_users = ContractorPortalUser.objects.filter(
+            contractor=contractor, is_active=True
+        )
         for portal_user in portal_users:
             try:
-                NotificationService.send_contractor_onboarding_rejected_email(
+                send_onboarding_rejected_email(
                     portal_user=portal_user,
                     contractor=contractor,
                     rejected_at=timezone.now(),
@@ -805,7 +932,8 @@ class OnboardingRejectView(LoginRequiredMixin, View):
         portal_users = ContractorPortalUser.objects.filter(contractor=onboarding.contractor, is_active=True)
         for portal_user in portal_users:
             try:
-                NotificationService.send_contractor_onboarding_rejected_email(
+                # REPLACED NOTIFICATIONSERVICE CALL WITH STANDALONE HELPER
+                send_onboarding_rejected_email(
                     portal_user=portal_user,
                     contractor=onboarding.contractor,
                     rejected_at=timezone.now(),
@@ -1012,100 +1140,55 @@ class ContractorPortalLoginView(View):
             or request.session.get('contractor_login_token')
         )
 
-        DEBUG_LOGIN = True
-        if DEBUG_LOGIN:
-            logger.warning(
-                "[PORTAL LOGIN] email=%r | pwd_len=%d | pwd_repr=%r | token=%r",
-                email, len(password), password, assignment_token,
-            )
-
         if not email or not password:
-            if DEBUG_LOGIN:
-                logger.warning("[PORTAL LOGIN] Missing email or password")
             messages.error(request, "Please enter your email and password.")
             return render(request, self.template_name)
 
-        portal_user = ContractorPortalUser.objects.filter(
-            email__iexact=email,
-        ).first()
+        # Several accounts can share one email (one per contractor)
+        candidates = list(ContractorPortalUser.objects.filter(email__iexact=email))
 
-        if DEBUG_LOGIN:
-            logger.warning(
-                "[PORTAL LOGIN] user_found=%s | id=%s | active=%s | type=%s",
-                bool(portal_user),
-                portal_user.id if portal_user else None,
-                portal_user.is_active if portal_user else None,
-                portal_user.user_type if portal_user else None,
-            )
+        # The emailed link tells us which account was intended
+        token_assignment = None
+        if assignment_token:
+            try:
+                token_assignment = ContractorAssignment.objects.filter(
+                    access_token=assignment_token,
+                    portal_user__email__iexact=email,
+                ).select_related('portal_user', 'onboarding', 'onboarding__contractor').first()
+            except (ValidationError, ValueError):
+                token_assignment = None
+
+        # Accept whichever account(s) the password belongs to
+        matched = [u for u in candidates if u.check_password(password)]
+        if not matched:
+            messages.error(request, "Invalid email or password.")
+            return render(request, self.template_name)
+
+        portal_user = None
+        if token_assignment and token_assignment.portal_user in matched and token_assignment.portal_user.is_active:
+            portal_user = token_assignment.portal_user
+        else:
+            portal_user = next((u for u in matched if u.is_active), None)
 
         if not portal_user:
-            messages.error(request, "Invalid email or password.")
+            messages.error(request, "Your account is inactive. Please contact the EHS administrator.")
             return render(request, self.template_name)
 
-        if not portal_user.is_active:
-            if DEBUG_LOGIN:
-                logger.warning("[PORTAL LOGIN] User found but is_active=False")
-            messages.error(
-                request,
-                "Your account is inactive. Please contact the EHS administrator."
-            )
-            return render(request, self.template_name)
-
-        pwd_ok = portal_user.check_password(password)
-        if DEBUG_LOGIN:
-            logger.warning(
-                "[PORTAL LOGIN] check_password=%s | stored_hash_prefix=%r",
-                pwd_ok,
-                portal_user.password[:20],
-            )
-
-        if not pwd_ok:
-            messages.error(request, "Invalid email or password.")
-            return render(request, self.template_name)
-
-        assignment = None
-
-        if assignment_token:
-            assignment = ContractorAssignment.objects.filter(
-                access_token=assignment_token,
-                portal_user=portal_user,
-            ).select_related(
-                'onboarding', 'onboarding__contractor'
-            ).first()
-
-            if DEBUG_LOGIN:
-                logger.warning(
-                    "[PORTAL LOGIN] assignment_by_token=%s",
-                    assignment.id if assignment else None,
-                )
-
-        if not assignment:
+        if token_assignment and token_assignment.portal_user_id == portal_user.id:
+            assignment = token_assignment
+        else:
             assignment = ContractorAssignment.objects.filter(
                 portal_user=portal_user,
                 is_access_active=True,
                 status='ACTIVE',
-            ).select_related(
-                'onboarding', 'onboarding__contractor'
-            ).order_by('-assigned_at').first()
-
-            if DEBUG_LOGIN:
-                logger.warning(
-                    "[PORTAL LOGIN] assignment_by_fallback=%s",
-                    assignment.id if assignment else None,
-                )
+            ).select_related('onboarding', 'onboarding__contractor').order_by('-assigned_at').first()
 
         if not assignment:
-            messages.error(
-                request,
-                "No active contractor onboarding assignment found."
-            )
+            messages.error(request, "No active contractor onboarding assignment found.")
             return render(request, self.template_name)
 
         if not assignment.can_access:
-            messages.error(
-                request,
-                "This contractor assignment is no longer active."
-            )
+            messages.error(request, "This contractor assignment is no longer active.")
             return render(request, self.template_name)
 
         request.session['contractor_portal_user_id'] = portal_user.id
@@ -1114,12 +1197,6 @@ class ContractorPortalLoginView(View):
 
         portal_user.last_login = timezone.now()
         portal_user.save(update_fields=['last_login', 'updated_at'])
-
-        if DEBUG_LOGIN:
-            logger.warning(
-                "[PORTAL LOGIN] SUCCESS for user=%s assignment=%s",
-                portal_user.email, assignment.id,
-            )
 
         messages.success(request, f"Welcome, {portal_user.name}.")
         return redirect('contractor:portal_home')
@@ -1138,12 +1215,12 @@ class ContractorPortalLogoutView(View):
 class ContractorPortalHomeView(View):
     template_name = 'contractor/portal/home.html'
 
-    def get(self, request, *args, **kwargs):
+    def _get_assignment(self, request):
         portal_user_id = request.session.get('contractor_portal_user_id')
         assignment_id = request.session.get('contractor_assignment_id')
 
         if not portal_user_id or not assignment_id:
-            return redirect('contractor:portal_login')
+            return None, None
 
         assignment = ContractorAssignment.objects.filter(
             id=assignment_id,
@@ -1156,22 +1233,27 @@ class ContractorPortalHomeView(View):
 
         if not assignment:
             request.session.flush()
-            messages.error(request, "Your contractor assignment could not be found.")
-            return redirect('contractor:portal_login')
+            return None, None
 
         if not assignment.can_access:
             request.session.pop('contractor_assignment_id', None)
-            messages.error(request, "Your contractor assignment is no longer active.")
+            return None, None
+
+        return assignment, assignment.onboarding
+
+    def get(self, request, *args, **kwargs):
+        assignment, onboarding = self._get_assignment(request)
+
+        if not assignment:
+            messages.error(request, "Your contractor assignment could not be found or is inactive.")
             return redirect('contractor:portal_login')
 
-        onboarding = assignment.onboarding
+        # Ensure dict exists
+        if not isinstance(onboarding.pre_qualification_answers, dict):
+            onboarding.pre_qualification_answers = {}
 
-        question_ids = []
-        if onboarding.pre_qualification_answers:
-            question_ids = [
-                int(question_id)
-                for question_id in onboarding.pre_qualification_answers.keys()
-            ]
+        answers = onboarding.pre_qualification_answers
+        question_ids = [int(qid) for qid in answers.keys() if str(qid).isdigit()]
 
         questions = PreQualificationQuestion.objects.filter(
             id__in=question_ids,
@@ -1181,21 +1263,19 @@ class ContractorPortalHomeView(View):
         questions_with_answers = []
         for question in questions:
             q_id = str(question.id)
-            answer = ''
+            raw = answers.get(q_id, '')
+
+            # Normalize: any non-string (legacy bool, None) becomes ''
+            answer = raw if isinstance(raw, str) else ''
+
             remark = ''
-
-            if onboarding.pre_qualification_answers:
-                answer = onboarding.pre_qualification_answers.get(q_id, '')
-                if isinstance(answer, bool):
-                    answer = ''
-
             if hasattr(onboarding, 'question_remarks') and onboarding.question_remarks:
                 remark = onboarding.question_remarks.get(q_id, '')
 
             questions_with_answers.append({
                 'question': question,
                 'answer': answer,
-                'is_answered': bool(answer and str(answer).strip()),
+                'is_answered': bool(answer.strip()),
                 'remark': remark,
             })
 
@@ -1220,67 +1300,93 @@ class ContractorPortalHomeView(View):
         return render(request, self.template_name, context)
 
     def post(self, request, *args, **kwargs):
-        portal_user_id = request.session.get('contractor_portal_user_id')
-        assignment_id = request.session.get('contractor_assignment_id')
-
-        if not portal_user_id or not assignment_id:
-            return redirect('contractor:portal_login')
-
-        assignment = ContractorAssignment.objects.filter(
-            id=assignment_id,
-            portal_user_id=portal_user_id
-        ).first()
+        assignment, onboarding = self._get_assignment(request)
 
         if not assignment:
-            messages.error(request, "Assignment not found.")
+            messages.error(request, "Your contractor assignment could not be found or is inactive.")
             return redirect('contractor:portal_login')
 
-        onboarding = assignment.onboarding
-
-        if onboarding.pre_qualification_answers is None:
+        if not isinstance(onboarding.pre_qualification_answers, dict):
             onboarding.pre_qualification_answers = {}
 
+        # ---------------------------------------------------------
+        # SAVE ANSWERS (draft)
+        # ---------------------------------------------------------
         if 'save_answers' in request.POST:
             for key, value in request.POST.items():
                 if key.startswith('question_'):
                     question_id = key.replace('question_', '')
                     if question_id.isdigit():
-                        onboarding.pre_qualification_answers[question_id] = value.strip() if value else ''
+                        onboarding.pre_qualification_answers[question_id] = (
+                            value.strip() if isinstance(value, str) else ''
+                        )
 
-            onboarding.save()
+            onboarding.save(update_fields=['pre_qualification_answers', 'updated_at'])
             messages.success(request, "Your answers have been saved successfully!")
             return redirect('contractor:portal_home')
 
+        # ---------------------------------------------------------
+        # SUBMIT FOR APPROVAL
+        # ---------------------------------------------------------
         elif 'submit_for_approval' in request.POST:
             for key, value in request.POST.items():
                 if key.startswith('question_'):
                     question_id = key.replace('question_', '')
                     if question_id.isdigit():
-                        onboarding.pre_qualification_answers[question_id] = value.strip() if value else ''
+                        onboarding.pre_qualification_answers[question_id] = (
+                            value.strip() if isinstance(value, str) else ''
+                        )
 
-            unanswered = []
-            for q_id, answer in onboarding.pre_qualification_answers.items():
-                if not str(answer).strip():
-                    unanswered.append(q_id)
+            # Save FIRST so user input is never lost if validation fails
+            onboarding.save(update_fields=['pre_qualification_answers', 'updated_at'])
 
+            # 1. Validate all questions answered
+            unanswered = [
+                qid for qid, ans in onboarding.pre_qualification_answers.items()
+                if not (isinstance(ans, str) and ans.strip())
+            ]
             if unanswered:
-                messages.warning(request, f"Please answer all questions before submitting.")
+                messages.warning(
+                    request,
+                    f"Please answer all {len(unanswered)} remaining question(s) before submitting."
+                )
                 return redirect('contractor:portal_home')
 
+            # 2. Validate required documents uploaded
             required_docs = onboarding.document_requirements.filter(is_required=True)
-            missing_docs = []
-            for doc in required_docs:
-                if doc.status not in ['UPLOADED', 'VERIFIED']:
-                    missing_docs.append(doc.document_type.name)
-
+            missing_docs = [
+                d.document_type.name for d in required_docs
+                if d.status not in ['UPLOADED', 'VERIFIED']
+            ]
             if missing_docs:
-                messages.warning(request, f"Please upload required documents: {', '.join(missing_docs)}")
+                messages.warning(
+                    request,
+                    f"Please upload required documents: {', '.join(missing_docs)}"
+                )
                 return redirect('contractor:portal_home')
 
+            # 3. Clear stale admin feedback before flipping to PENDING
+            onboarding.question_remarks = {}
+
+            # Clear per-document remarks and reset rejected docs to UPLOADED
+            # (keep UPLOADED/VERIFIED docs as-is; only wipe their admin comments)
+            for doc in onboarding.document_requirements.all():
+                doc.comments = ''
+                # A doc the admin rejected should no longer look rejected once
+                # the contractor resubmits — treat it as UPLOADED if a file exists,
+                # otherwise reset to PENDING so it shows as needing action.
+                if doc.status == 'REJECTED':
+                    doc.status = 'UPLOADED' if doc.document_file else 'PENDING'
+                doc.save(update_fields=['comments', 'status'])
+
+            # 4. Flip to PENDING
             onboarding.status = 'PENDING'
             onboarding.submitted_at = timezone.now()
             onboarding.rejection_reason = ''
-            onboarding.save()
+            onboarding.save(update_fields=[
+                'status', 'submitted_at', 'rejection_reason',
+                'question_remarks', 'updated_at'
+            ])
 
             messages.success(request, "Onboarding submitted for approval successfully! 🎉")
             return redirect('contractor:portal_home')
@@ -3246,58 +3352,62 @@ class ContractorOverviewDashboardView(LoginRequiredMixin, TemplateView):
                 continue
 
             contractor_metrics_map[c.id] = lm
-
             live_scores.append(lm['overall_score'])
             live_compliance_scores['onboarding'].append(lm['onboarding_score'])
             live_compliance_scores['training'].append(lm['training_score'])
             live_compliance_scores['inspection'].append(lm['inspection_score'])
             live_compliance_scores['work_order'].append(lm['work_order_score'])
 
-        context['performance_stats'] = {
-            'avg_performance_score': _avg(live_scores),
-            'excellent_count': len([s for s in live_scores if s >= 90]),
-            'good_count': len([s for s in live_scores if 75 <= s < 90]),
-            'needs_improvement_count': len([s for s in live_scores if 60 <= s < 75]),
-            'poor_count': len([s for s in live_scores if s < 60]),
-        }
-
-        # ---------------- Approval rate ----------------
-        total_onb = onboarding_qs.count()
-        approved_onb = onboarding_qs.filter(status='APPROVED').count()
-        approval_rate = round((approved_onb / total_onb * 100), 1) if total_onb else 0
-        context['approval_rate'] = approval_rate
-
-        # ---------------- Avg compliance ----------------
+        # Average compliance across all contractors (for the radar / spider chart)
         context['avg_compliance'] = {
             'onboarding': _avg(live_compliance_scores['onboarding']),
-            'training':   _avg(live_compliance_scores['training']),
+            'training': _avg(live_compliance_scores['training']),
             'inspection': _avg(live_compliance_scores['inspection']),
             'work_order': _avg(live_compliance_scores['work_order']),
-            'overall': _avg(live_scores),
         }
 
-        # Strongest / weakest dimensions (needed by template footer)
-        compliance_items = [
-            ('Onboarding', context['avg_compliance']['onboarding']),
-            ('Training',   context['avg_compliance']['training']),
-            ('Inspection', context['avg_compliance']['inspection']),
-            ('Work Order', context['avg_compliance']['work_order']),
+        # ---------------- Funnel ----------------
+        total_onboardings = onboarding_qs.count()
+        approved_onboardings = onboarding_qs.filter(status='APPROVED').count()
+        pending_onboardings = onboarding_qs.filter(status='PENDING').count()
+        rejected_onboardings = onboarding_qs.filter(status='REJECTED').count()
+
+        context['funnel'] = [
+            {'label': 'Total Onboarding', 'value': total_onboardings},
+            {'label': 'Approved',         'value': approved_onboardings},
+            {'label': 'Pending',          'value': pending_onboardings},
+            {'label': 'Rejected',         'value': rejected_onboardings},
         ]
-        strongest = max(compliance_items, key=lambda x: x[1])
-        weakest = min(compliance_items, key=lambda x: x[1])
-        context['strongest_dim'] = strongest[0]
-        context['strongest_val'] = strongest[1]
-        context['weakest_dim'] = weakest[0]
-        context['weakest_val'] = weakest[1]
+        context['funnel_conversion'] = (
+            round((approved_onboardings / total_onboardings) * 100, 1)
+            if total_onboardings else 0
+        )
 
-        # ---------------- 6-month trend ----------------
-        trend_labels = []
-        trend_values = []
-        trend_peak_val = None
-        trend_peak_label = ''
-        trend_low_val = None
-        trend_low_label = ''
+        # ---------------- Top performers ----------------
+        sorted_contractors = sorted(
+            contractor_metrics_map.items(),
+            key=lambda x: x[1]['overall_score'],
+            reverse=True,
+        )[:5]
 
+        top_performers = []
+        for contractor_id, metrics in sorted_contractors:
+            contractor = Contractor.objects.filter(id=contractor_id).first()
+            if contractor:
+                top_performers.append({
+                    'id': contractor.id,
+                    'name': contractor.contractor_name,
+                    'code': contractor.contractor_code,
+                    'score': metrics['overall_score'],
+                    'rating': metrics['rating'],
+                    'risk': metrics['risk_level'],
+                })
+
+        context['top_performers'] = top_performers
+        context['performers_avg'] = _avg([p['score'] for p in top_performers])
+
+        # ---------------- Monthly activity (last 6 months) ----------------
+        monthly_activity = []
         for i in range(5, -1, -1):
             m = today.month - i
             y = today.year
@@ -3305,299 +3415,129 @@ class ContractorOverviewDashboardView(LoginRequiredMixin, TemplateView):
                 m += 12
                 y -= 1
 
-            month_start = date(y, m, 1)
-            if m == 12:
-                month_end = date(y + 1, 1, 1)
-            else:
-                month_end = date(y, m + 1, 1)
+            start = date(y, m, 1)
+            end = date(y + 1, 1, 1) if m == 12 else date(y, m + 1, 1)
+
+            wo_count = WorkOrder.objects.filter(
+                approved_at__gte=start, approved_at__lt=end
+            ).count()
+            insp_count = ContractorInspection.objects.filter(
+                created_at__gte=start, created_at__lt=end
+            ).count()
+            train_count = TrainingSignOff.objects.filter(
+                created_at__gte=start, created_at__lt=end
+            ).count()
+
+            monthly_activity.append({
+                'month': f"{start.strftime('%b')} {y}",
+                'work_orders': wo_count,
+                'inspections': insp_count,
+                'trainings': train_count,
+                'total': wo_count + insp_count + train_count,
+            })
+
+        context['monthly_activity'] = monthly_activity
+
+        # Workload distribution and busiest month
+        workload_total = sum(item['total'] for item in monthly_activity)
+        busiest_month = max(monthly_activity, key=lambda x: x['total']) if monthly_activity else None
+
+        if workload_total:
+            wo_sum = sum(item['work_orders'] for item in monthly_activity)
+            insp_sum = sum(item['inspections'] for item in monthly_activity)
+            train_sum = sum(item['trainings'] for item in monthly_activity)
+
+            context['work_orders_pct'] = round((wo_sum / workload_total) * 100, 1)
+            context['inspections_pct'] = round((insp_sum / workload_total) * 100, 1)
+            context['trainings_pct'] = round((train_sum / workload_total) * 100, 1)
+
+            leading = max(
+                [('WO', wo_sum), ('INSP', insp_sum), ('TRAIN', train_sum)],
+                key=lambda x: x[1]
+            )
+            context['leading_category'] = leading[0]
+            context['leading_category_short'] = {
+                'WO': 'Work Orders',
+                'INSP': 'Inspections',
+                'TRAIN': 'Trainings',
+            }[leading[0]]
+        else:
+            context['work_orders_pct'] = 0
+            context['inspections_pct'] = 0
+            context['trainings_pct'] = 0
+            context['leading_category'] = 'WO'
+            context['leading_category_short'] = 'Work Orders'
+
+        context['workload_total'] = workload_total
+        context['busiest_month'] = busiest_month['month'] if busiest_month else 'N/A'
+
+        # ---------------- Trend data ----------------
+        trend_labels = [item['month'] for item in monthly_activity]
+        trend_scores = []
+
+        for item in monthly_activity:
+            m = datetime.strptime(item['month'], '%b %Y')
+            start = date(m.year, m.month, 1)
+            end = date(m.year + 1, 1, 1) if m.month == 12 else date(m.year, m.month + 1, 1)
 
             month_scores = []
             for c in contractors_qs:
-                lm = _live_engine._calculate_live_metrics(c, month_start, month_end)
-                if lm is not None:
-                    month_scores.append(lm['overall_score'])
+                metrics = _live_engine._calculate_live_metrics(c, start, end)
+                if metrics:
+                    month_scores.append(metrics['overall_score'])
 
-            label = date(y, m, 1).strftime('%b %Y')
-            value = _avg(month_scores)
-
-            trend_labels.append(label)
-            trend_values.append(value)
-
-            if trend_peak_val is None or value > trend_peak_val:
-                trend_peak_val = value
-                trend_peak_label = label
-            if trend_low_val is None or value < trend_low_val:
-                trend_low_val = value
-                trend_low_label = label
+            trend_scores.append(_avg(month_scores))
 
         context['trend_chart_data'] = {
             'labels': trend_labels,
-            'values': trend_values,
-        }
-        context['peak_month'] = trend_peak_label
-        context['peak_value'] = trend_peak_val or 0
-        context['low_month'] = trend_low_label
-        context['low_value'] = trend_low_val or 0
-
-        # ---------------- 6-month monthly activity ----------------
-        monthly_labels = []
-        monthly_wo = []
-        monthly_insp = []
-        monthly_train = []
-
-        for i in range(5, -1, -1):
-            m = today.month - i
-            y = today.year
-            while m <= 0:
-                m += 12
-                y -= 1
-
-            m_start = date(y, m, 1)
-            if m == 12:
-                m_end = date(y + 1, 1, 1)
-            else:
-                m_end = date(y, m + 1, 1)
-
-            monthly_labels.append(date(y, m, 1).strftime('%b %Y'))
-
-            wo_m = WorkOrder.objects.filter(
-                created_at__date__gte=m_start,
-                created_at__date__lt=m_end,
-            )
-            insp_m = ContractorInspection.objects.filter(
-                created_at__date__gte=m_start,
-                created_at__date__lt=m_end,
-            )
-            ts_m = TrainingSignOff.objects.filter(
-                created_at__date__gte=m_start,
-                created_at__date__lt=m_end,
-            )
-
-            if selected_plant:
-                wo_m = wo_m.filter(plant=selected_plant)
-                insp_m = insp_m.filter(plant=selected_plant)
-
-            monthly_wo.append(wo_m.count())
-            monthly_insp.append(insp_m.count())
-            monthly_train.append(ts_m.count())
-
-        context['monthly_activity'] = {
-            'labels': monthly_labels,
-            'work_orders': monthly_wo,
-            'inspections': monthly_insp,
-            'trainings': monthly_train,
+            'values': trend_scores,
         }
 
-        # ------------------------------
-        # Workload totals + percentages
-        # ------------------------------
-        current_wo = monthly_wo[-1] if monthly_wo else 0
-        current_insp = monthly_insp[-1] if monthly_insp else 0
-        current_train = monthly_train[-1] if monthly_train else 0
-
-        workload_total = current_wo + current_insp + current_train
-        context['workload_total'] = workload_total
-
-        if workload_total > 0:
-            context['monthly_activity']['work_orders_pct'] = round(
-                (current_wo / workload_total) * 100
-            )
-            context['monthly_activity']['inspections_pct'] = round(
-                (current_insp / workload_total) * 100
-            )
-            context['monthly_activity']['trainings_pct'] = round(
-                (current_train / workload_total) * 100
-            )
-        else:
-            context['monthly_activity']['work_orders_pct'] = 0
-            context['monthly_activity']['inspections_pct'] = 0
-            context['monthly_activity']['trainings_pct'] = 0
-
-        # Busiest month (by total workload)
-        totals_per_month = [
-            monthly_wo[i] + monthly_insp[i] + monthly_train[i]
-            for i in range(len(monthly_labels))
-        ]
-        if totals_per_month:
-            busiest_idx = totals_per_month.index(max(totals_per_month))
-            context['busiest_month'] = monthly_labels[busiest_idx].split(' ')[0]
-        else:
-            context['busiest_month'] = '—'
-
-        # Leading category
-        category_totals = {
-            'Work Orders': sum(monthly_wo),
-            'Inspections': sum(monthly_insp),
-            'Trainings':   sum(monthly_train),
-        }
-        leading = max(category_totals, key=category_totals.get) if category_totals else '—'
-        context['leading_category'] = leading
-        context['leading_category_short'] = {
-            'Work Orders': 'WO',
-            'Inspections': 'INSP',
-            'Trainings':   'TRAIN',
-        }.get(leading, '—')
-
-        # ---------------- Inspection pipeline data ----------------
-        insp_qs = ContractorInspection.objects.all()
+        # ---------------- Inspection pipeline stats ----------------
+        inspection_qs = ContractorInspection.objects.all()
         if selected_plant:
-            insp_qs = insp_qs.filter(plant=selected_plant)
+            inspection_qs = inspection_qs.filter(
+                contractor__work_orders__plant=selected_plant
+            ).distinct()
 
-        scheduled_ct   = insp_qs.filter(status='SCHEDULED').count()
-        in_progress_ct = insp_qs.filter(status='IN_PROGRESS').count()
-        closed_ct      = insp_qs.filter(status='CLOSED').count()
-        overdue_ct     = insp_qs.filter(status='OVERDUE').count()
-        cancelled_ct   = insp_qs.filter(status='CANCELLED').count()
-
-        inspection_total = (
-            scheduled_ct + in_progress_ct + closed_ct + overdue_ct + cancelled_ct
+        insp_completed = inspection_qs.filter(status='CLOSED').count()
+        insp_scheduled = inspection_qs.filter(status='SCHEDULED').count()
+        insp_in_progress = inspection_qs.filter(status='IN_PROGRESS').count()
+        insp_overdue = inspection_qs.filter(status='OVERDUE').count()
+        insp_cancelled = inspection_qs.filter(status='CANCELLED').count()
+        insp_total = (
+            insp_completed + insp_scheduled + insp_in_progress
+            + insp_overdue + insp_cancelled
         )
 
-        context['inspection_total'] = inspection_total
-        context['inspection_completed'] = closed_ct
+        context['inspection_total'] = insp_total
+        context['inspection_completed'] = insp_completed
         context['inspection_completed_pct'] = (
-            round((closed_ct / inspection_total) * 100) if inspection_total else 0
+            round((insp_completed / insp_total) * 100) if insp_total else 0
         )
+
+        def _seg_pct(n):
+            return round((n / insp_total) * 100) if insp_total else 0
+
+        context['inspection_segments'] = [
+            {'label': 'Completed',    'value': insp_completed,   'pct': _seg_pct(insp_completed),   'color': '#16a34a'},
+            {'label': 'Scheduled',    'value': insp_scheduled,   'pct': _seg_pct(insp_scheduled),   'color': '#3b82f6'},
+            {'label': 'In Progress',  'value': insp_in_progress, 'pct': _seg_pct(insp_in_progress), 'color': '#f59e0b'},
+            {'label': 'Overdue',      'value': insp_overdue,     'pct': _seg_pct(insp_overdue),     'color': '#dc2626'},
+            {'label': 'Cancelled',    'value': insp_cancelled,   'pct': _seg_pct(insp_cancelled),   'color': '#6b7280'},
+        ]
+
+        context['inspection_legend'] = [
+            s for s in context['inspection_segments'] if s['value'] > 0
+        ]
 
         context['inspection_chart_data'] = {
-            'labels': ['Scheduled', 'In Progress', 'Closed', 'Overdue', 'Cancelled'],
-            'values': [scheduled_ct, in_progress_ct, closed_ct, overdue_ct, cancelled_ct],
+            'labels': [s['label'] for s in context['inspection_segments']],
+            'values': [s['value'] for s in context['inspection_segments']],
         }
 
-        # Segment colours matching the template
-        context['inspection_legend'] = [
-            {'label': 'Completed',   'value': closed_ct,      'color': '#16a34a'},
-            {'label': 'Scheduled',   'value': scheduled_ct,   'color': '#f59e0b'},
-            {'label': 'In Progress', 'value': in_progress_ct, 'color': '#3b82f6'},
-            {'label': 'Overdue',     'value': overdue_ct,     'color': '#dc2626'},
-            {'label': 'Cancelled',   'value': cancelled_ct,   'color': '#94a3b8'},
-        ]
-        context['inspection_segments'] = [
-            {'label': 'Completed',   'value': closed_ct,      'color': '#16a34a'},
-            {'label': 'Scheduled',   'value': scheduled_ct,   'color': '#f59e0b'},
-            {'label': 'In Progress', 'value': in_progress_ct, 'color': '#3b82f6'},
-            {'label': 'Overdue',     'value': overdue_ct,     'color': '#dc2626'},
-            {'label': 'Cancelled',   'value': cancelled_ct,   'color': '#94a3b8'},
-        ]
-
-        # ---------------- Onboarding Funnel (real) ----------------
-        # 4 stages:
-        #   1) Registered          — every contractor in scope
-        #   2) Docs Verified       — onboarding approved
-        #   3) Training Complete   — has at least one completed sign-off
-        #   4) Active On-Site      — contractor.is_active = True
-
-        registered_count = total_contractors
-
-        approved_onb_contractor_ids = set(
-            onboarding_qs.filter(status='APPROVED').values_list('contractor_id', flat=True)
-        )
-        docs_verified_count = len(approved_onb_contractor_ids)
-
-        trained_contractor_ids = set(
-            TrainingSignOff.objects
-            .filter(contractor_id__in=approved_onb_contractor_ids, status='COMPLETED')
-            .values_list('contractor_id', flat=True)
-        )
-        trained_count = len(trained_contractor_ids)
-
-        active_onsite_count = contractors_qs.filter(
-            id__in=trained_contractor_ids, is_active=True
-        ).count()
-
-        def _pct_change(base, num):
-            return round((num / base) * 100) if base else 0
-
-        docs_verified_pct = _pct_change(registered_count, docs_verified_count)
-        trained_pct       = _pct_change(registered_count, trained_count)
-        active_pct        = _pct_change(registered_count, active_onsite_count)
-
-        docs_verified_conv = _pct_change(registered_count, docs_verified_count)
-        trained_conv       = _pct_change(docs_verified_count, trained_count) if docs_verified_count else 0
-        active_conv        = _pct_change(trained_count, active_onsite_count) if trained_count else 0
-
-        context['funnel'] = {
-            'registered': registered_count,
-            'docs_verified': docs_verified_count,
-            'trained': trained_count,
-            'active': active_onsite_count,
-            'docs_verified_pct': docs_verified_pct,
-            'trained_pct': trained_pct,
-            'active_pct': active_pct,
-            'docs_verified_conv': docs_verified_conv,
-            'trained_conv': trained_conv,
-            'active_conv': active_conv,
-            'dropoff': max(0, 100 - _pct_change(registered_count, active_onsite_count)),
-        }
-        context['funnel_conversion'] = _pct_change(registered_count, active_onsite_count)
-
-        # ---------------- Top Performers (real) ----------------
-        # Rank contractors by their live overall score this month.
-        # Show only those with actual data (at least one activity).
-
-        AVATAR_COLORS = [
-            ('linear-gradient(135deg,#14b8a6,#0f766e)', '#0d9488'),
-            ('linear-gradient(135deg,#60a5fa,#2563eb)', '#3b82f6'),
-            ('linear-gradient(135deg,#a78bfa,#7c3aed)', '#8b5cf6'),
-            ('linear-gradient(135deg,#fbbf24,#d97706)', '#f59e0b'),
-            ('linear-gradient(135deg,#f87171,#dc2626)', '#dc2626'),
-            ('linear-gradient(135deg,#34d399,#059669)', '#16a34a'),
-        ]
-
-        def _initials(name):
-            parts = [p for p in name.split() if p]
-            if not parts:
-                return '?'
-            if len(parts) == 1:
-                return parts[0][:2].upper()
-            return (parts[0][0] + parts[-1][0]).upper()
-
-        performer_candidates = []
-        for c in contractors_qs:
-            lm = contractor_metrics_map.get(c.id)
-            if lm is None:
-                continue
-
-            has_data = (
-                lm['inspections_count'] > 0
-                or lm['work_orders_count'] > 0
-                or lm['training_count'] > 0
-            )
-            if not has_data:
-                continue
-
-            performer_candidates.append({
-                'contractor': c,
-                'score': lm['overall_score'],
-                'work_orders': lm['work_orders_count'],
-            })
-
-        performer_candidates.sort(key=lambda x: x['score'], reverse=True)
-
-        top_performers = []
-        for idx, item in enumerate(performer_candidates[:5]):
-            c = item['contractor']
-            gradient, hex_color = AVATAR_COLORS[idx % len(AVATAR_COLORS)]
-
-            top_performers.append({
-                'name': c.contractor_name,
-                'initials': _initials(c.contractor_name),
-                'category': c.get_work_category_display(),
-                'work_orders': item['work_orders'],
-                'score': round(item['score']),
-                'color': gradient,
-                'color_hex': hex_color,
-            })
-
-        context['top_performers'] = top_performers
-        context['performers_avg'] = (
-            round(sum(p['score'] for p in top_performers) / len(top_performers))
-            if top_performers else 0
-        )
-
-        # ---------------- Plant list for filter ----------------
         context['plants'] = Plant.objects.filter(is_active=True).order_by('name')
-        context['selected_plant'] = plant_id
+        context['selected_plant'] = selected_plant
 
         return context
 
