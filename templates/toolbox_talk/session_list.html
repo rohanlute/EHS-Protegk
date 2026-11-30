@@ -26,6 +26,7 @@
     --secondary-green: #22c55e;
     --secondary-gold: #d97706;
     --secondary-blue: #3b82f6;
+    --secondary-slate: #475569;
     
     --text-primary: #0f172a;
     --text-secondary: #334155;
@@ -339,6 +340,18 @@
     transform: translateY(-2px);
   }
 
+  /* PDF button - slate, so it is not confused with Delete (red) */
+  .btn-pdf {
+    background: var(--secondary-slate);
+    color: white;
+  }
+
+  .btn-pdf:hover {
+    background: #1e293b;
+    color: white;
+    transform: translateY(-2px);
+  }
+
   .btn i {
     font-size: 12px;
   }
@@ -455,7 +468,8 @@
     margin-top: 12px;
   }
 
-  .pagination .page-item .page-link {
+  .pagination .page-item .page-link,
+  .pagination > .page-link {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -472,13 +486,15 @@
     text-decoration: none;
   }
 
-  .pagination .page-item .page-link:hover {
+  .pagination .page-item .page-link:hover,
+  .pagination > .page-link:hover {
     background: var(--primary-teal-light);
     border-color: var(--primary-teal);
     color: var(--primary-teal);
   }
 
-  .pagination .page-item.active .page-link {
+  .pagination .page-item.active .page-link,
+  .pagination > .page-link.active {
     background: var(--primary-teal);
     border-color: var(--primary-teal);
     color: white;
@@ -640,7 +656,8 @@
       padding: 2px 6px;
     }
 
-    .pagination .page-item .page-link {
+    .pagination .page-item .page-link,
+    .pagination > .page-link {
       min-width: 30px;
       height: 30px;
       font-size: 0.75rem;
@@ -860,7 +877,7 @@
     </div>
 
     <div class="card-body">
-      {% if page_obj %}
+      {% if page_obj.object_list %}
         <div class="table-responsive">
           <table class="table table-hover">
             <thead>
@@ -929,10 +946,15 @@
                       <a href="{% url 'toolbox_talk:session_view' session.id %}" class="btn btn-info btn-sm" title="View">
                         <i class="fas fa-eye"></i>
                       </a>
-                      <a href="{% url 'toolbox_talk:session_edit' session.id %}" class="btn btn-warning btn-sm" title="Edit">
-                        <i class="fas fa-edit"></i>
-                      </a>
-                      <a href="{% url 'toolbox_talk:download_session_pdf' session.pk %}" class="btn btn-danger btn-sm" title="Download PDF">
+                      {% if session.status != 'COMPLETED' %}
+                          <a href="{% url 'toolbox_talk:session_edit' session.id %}"
+                            class="btn btn-warning btn-sm"
+                            title="Edit">
+                              <i class="fas fa-edit"></i>
+                          </a>
+                      {% endif %}
+                      {# Full report of THIS session (start to end) #}
+                      <a href="{% url 'toolbox_talk:download_session_pdf' session.id %}" class="btn btn-pdf btn-sm" title="Download full session report (PDF)">
                         <i class="fas fa-file-pdf"></i>
                       </a>
                       <a href="{% url 'toolbox_talk:session_delete' session.id %}" class="btn btn-danger btn-sm" title="Delete" onclick="return confirm('Are you sure?');">
