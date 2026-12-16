@@ -1,50 +1,6 @@
 from django.urls import path
 
-from .views import (
-    toolbox_category_create,
-    toolbox_category_list,
-    toolbox_category_update,
-    toolbox_category_delete,
-    toolbox_topic_create,
-    toolbox_topic_delete_confirm,
-    toolbox_topic_list,
-
-    toolbox_topic_update,
-    toolbox_topic_view,
-    toolbox_session_create,
-    toolbox_session_list,
-    toolbox_session_view,
-    toolbox_session_edit,
-    toolbox_session_delete,
-    
-    get_topics_by_category,
-    get_incharges_by_plants,
-    get_trainers_by_plants,
-    # get_departments_by_plants,
-    
-    #trainer_session_list,
-    #trainer_session_detail,
-    my_sessions,
-    session_detail,
-    conduct_session,
-    attendance_session,
-    download_session_pdf,
-    
-    # reports module
-    toolbox_reports,
-    
-    # Dashboard
-    toolbox_dashboard,
-  
-    
-    #workflows of trainer 
-    accept_session,
-    start_session,
-    
-    
-         
-   
-)
+from .views import *
 
 app_name = 'toolbox_talk'
 
@@ -104,13 +60,9 @@ urlpatterns = [
     # path('action/<int:pk>/delete/', action_item_delete, name='action_item_delete'),
 
 
-
-# Reports
-path( 'reports/', toolbox_reports, name='toolbox_reports'),
-
 # Dashboard
 path('dashboard/', toolbox_dashboard, name='toolbox_dashboard'),
-    
+path('reports/pdf/', toolbox_report_pdf, name='toolbox_report_pdf'),
     
     
 
