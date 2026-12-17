@@ -38,7 +38,7 @@ PARTICIPANT_FIELDS = {
     'visitor': [
         ('participant_name',       'Full name',        True),
         ('participant_mobile',     'Mobile',           True),
-        ('participant_email',      'Email',            False),
+        ('participant_email',      'Email',            True),
         ('visitor_company',        'Company name',     False),
         ('visitor_purpose',        'Purpose of visit', True),
         ('visitor_person_to_meet', 'Person to meet',   True),
@@ -46,15 +46,16 @@ PARTICIPANT_FIELDS = {
     'contractor': [
         ('participant_name',   'Full name',     True),
         ('participant_mobile', 'Mobile',        True),
-        ('participant_email',  'Email',         False),
+        ('participant_email',  'Email',         True),
         ('contractor_company', 'Company name',  True),
         ('contractor_id',      'Contractor ID', False),
         ('department',         'Department',    True),
+        ('visitor_person_to_meet', 'Person to Meet', True),
     ],
     'employee': [
         ('employee_id',        'Employee ID', True),
         ('participant_name',   'Full name',   True),
-        ('participant_email',  'Email',       True),
+        ('participant_email',  'Email',       False),
         ('participant_mobile', 'Mobile',      True),
         ('department',         'Department',  True),
     ],

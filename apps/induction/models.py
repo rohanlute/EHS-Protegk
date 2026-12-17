@@ -378,6 +378,10 @@ class InductionAttempt(models.Model):
     visitor_company        = models.CharField(max_length=150, blank=True)
     visitor_purpose        = models.CharField(max_length=255, blank=True)
     visitor_person_to_meet = models.CharField(max_length=150, blank=True)
+    person_to_meet_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='induction_approvals_assigned',
+    )
 
     # Contractor
     contractor_company = models.CharField(max_length=150, blank=True)
@@ -402,6 +406,17 @@ class InductionAttempt(models.Model):
     passing_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     result = models.CharField(max_length=10, choices=RESULT_CHOICES, blank=True)
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, default='IN_PROGRESS')
+    APPROVAL_STATUS_CHOICES = [
+        ('NOT_REQUIRED', 'Not required'), ('PENDING', 'Pending'),
+        ('APPROVED', 'Approved'), ('REJECTED', 'Rejected'),
+    ]
+    approval_status = models.CharField(max_length=20, choices=APPROVAL_STATUS_CHOICES, default='NOT_REQUIRED')
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='induction_attempts_approved',
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    rejection_remarks = models.TextField(blank=True)
 
     objects = InductionAttemptQuerySet.as_manager()
 
