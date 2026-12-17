@@ -1,0 +1,354 @@
+{% extends 'base/base.html' %}
+{% load i18n %}
+
+{% block title %}{% translate "Approval Details" %}{% endblock %}
+{% block page_title %}{% translate "Approval Details" %}{% endblock %}
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'dashboards:home' %}">{% translate "Home" %}</a></li>
+<li class="breadcrumb-item"><a href="{% url 'induction:dashboard' %}">{% translate "Induction Management" %}</a></li>
+<li class="breadcrumb-item"><a href="{% url 'induction:approval_list' %}">{% translate "Approvals" %}</a></li>
+<li class="breadcrumb-item active">#{{ attempt.attempt_no }}</li>
+{% endblock %}
+
+{% block content %}
+<style>
+/* ---------- Design tokens ---------- */
+:root{
+  --ad-bg:#fff;
+  --ad-border:#e3e6f0;
+  --ad-muted:#6c757d;
+  --ad-ink:#2c3e50;
+  --ad-primary:#4e73df;
+  --ad-primary-dark:#2e59d9;
+  --ad-success:#1cc88a;
+  --ad-danger:#e74a3b;
+  --ad-radius:12px;
+  --ad-shadow:0 1px 3px rgba(46,89,217,.08),0 1px 2px rgba(0,0,0,.04);
+}
+
+/* ---------- Header ---------- */
+.ad-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:16px;
+  padding:22px 26px;
+  margin-bottom:20px;
+  border-radius:var(--ad-radius);
+  background:linear-gradient(135deg,var(--ad-primary),var(--ad-primary-dark));
+  color:#fff;
+  box-shadow:0 4px 14px rgba(46,89,217,.25);
+}
+.ad-header h2{margin:0;font-size:21px;font-weight:600;line-height:1.3}
+.ad-subtitle{margin-bottom:5px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;opacity:.85}
+.ad-header .btn-light{
+  flex:none;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  border-radius:8px;
+  font-weight:600;
+  white-space:nowrap;
+}
+.ad-header .btn-light:hover{background:#fff}
+
+/* ---------- Cards ---------- */
+.ad-card{
+  height:auto;
+  align-self:flex-start;
+  padding:18px 20px;
+  margin-bottom:16px;
+  border:1px solid var(--ad-border);
+  border-radius:var(--ad-radius);
+  background:var(--ad-bg);
+  box-shadow:var(--ad-shadow);
+}
+
+/* ---------- Section headings ---------- */
+.ad-section{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:0 0 16px;
+  padding-bottom:10px;
+  border-bottom:1px solid var(--ad-border);
+  color:var(--ad-muted);
+  font-size:11.5px;
+  font-weight:600;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+}
+.ad-section i{color:var(--ad-primary);font-size:13px}
+
+/* ---------- Info grid ---------- */
+.ad-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+  gap:12px;
+}
+.ad-item{
+  min-width:0;
+  padding:12px 14px;
+  border:1px solid var(--ad-border);
+  border-radius:8px;
+  background:#f8f9fc;
+  transition:border-color .15s ease, background .15s ease;
+}
+.ad-item:hover{border-color:#cfd6e6;background:#f4f6fb}
+.ad-label{
+  margin-bottom:4px;
+  color:var(--ad-muted);
+  font-size:11px;
+  font-weight:600;
+  letter-spacing:.03em;
+  text-transform:uppercase;
+}
+.ad-value{
+  color:var(--ad-ink);
+  font-size:14px;
+  font-weight:500;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+
+/* ---------- Status pill ---------- */
+.ad-status{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:4px 11px;
+  border:1px solid;
+  border-radius:99px;
+  font-size:12px;
+  font-weight:600;
+  white-space:nowrap;
+}
+.ad-status:before{width:6px;height:6px;content:"";background:currentColor;border-radius:50%}
+.ad-status.pending{background:#fff4df;color:#9a5b00;border-color:#f3dfb2}
+.ad-status.approved{background:#dcf5e8;color:#13855c;border-color:#b5e3cb}
+.ad-status.rejected{background:#fdebea;color:#a32620;border-color:#f3c7c4}
+
+/* ---------- Action forms ---------- */
+.ad-actions{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:flex-start;
+  gap:12px;
+}
+.ad-actions form{flex:1 1 240px;min-width:0}
+.ad-actions textarea{
+  min-height:84px;
+  margin-bottom:8px;
+  border-radius:8px;
+  border:1px solid #d1d3e2;
+  resize:vertical;
+}
+.ad-actions textarea:focus{
+  border-color:var(--ad-primary);
+  box-shadow:0 0 0 .15rem rgba(78,115,223,.15);
+}
+.ad-actions .btn{
+  border-radius:8px;
+  font-weight:600;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+}
+.ad-actions label{
+  display:block;
+  margin-bottom:6px;
+  color:var(--ad-ink);
+  font-size:12px;
+}
+
+/* ---------- History / notes ---------- */
+.ad-history{
+  padding:14px 16px;
+  border-radius:8px;
+  background:#f8f9fc;
+  border:1px solid var(--ad-border);
+  font-size:13.5px;
+  line-height:1.5;
+}
+.ad-history strong{
+  display:block;
+  margin-bottom:4px;
+  font-size:12px;
+  letter-spacing:.03em;
+  text-transform:uppercase;
+  color:var(--ad-muted);
+}
+
+/* ---------- Approval panel spacing ---------- */
+.ad-approval-panel p{margin-bottom:14px}
+.ad-approval-panel .ad-history{margin-bottom:0}
+
+/* ---------- Responsive ---------- */
+@media(max-width:991px){
+  .ad-card{margin-bottom:14px}
+}
+@media(max-width:575px){
+  .ad-header{flex-direction:column;padding:18px 20px}
+  .ad-header .btn{width:100%}
+  .ad-grid{grid-template-columns:1fr 1fr}
+  .ad-card{padding:16px}
+  .ad-actions form{flex:1 1 100%}
+}
+@media(max-width:400px){
+  .ad-grid{grid-template-columns:1fr}
+}
+</style>
+
+<div class="ad-header">
+  <div>
+    <div class="ad-subtitle">{% translate "Induction approval" %} #{{ attempt.attempt_no }}</div>
+    <h2>{{ attempt.participant_name|default:"Unnamed participant" }}</h2>
+  </div>
+  <a href="{% url 'induction:approval_list' %}" class="btn btn-light btn-sm">
+    <i class="fas fa-arrow-left"></i>{% translate "Back to approvals" %}
+  </a>
+</div>
+
+<div class="row align-items-start">
+  <div class="col-lg-8">
+    <section class="ad-card">
+      <h3 class="ad-section"><i class="fas fa-user"></i>{% translate "Participant information" %}</h3>
+      <div class="ad-grid">
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Category" %}</div>
+          <div class="ad-value">{{ attempt.user_category.name|default:attempt.user_category.get_slug_display }}</div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Email" %}</div>
+          <div class="ad-value">{{ attempt.participant_email|default:"—" }}</div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Mobile" %}</div>
+          <div class="ad-value">{{ attempt.participant_mobile|default:"—" }}</div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Company" %}</div>
+          <div class="ad-value">{{ attempt.contractor_company|default:attempt.visitor_company|default:"—" }}</div>
+        </div>
+        {% if attempt.contractor_id %}
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Contractor ID" %}</div>
+          <div class="ad-value">{{ attempt.contractor_id }}</div>
+        </div>
+        {% endif %}
+        {% if attempt.employee_id %}
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Employee ID" %}</div>
+          <div class="ad-value">{{ attempt.employee_id }}</div>
+        </div>
+        {% endif %}
+        {% if attempt.user_category.slug == 'contractor' %}
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Department" %}</div>
+          <div class="ad-value">{{ attempt.department|default:"—" }}</div>
+        </div>
+        {% endif %}
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Person to meet" %}</div>
+          <div class="ad-value">{{ attempt.visitor_person_to_meet|default:"—" }}</div>
+        </div>
+        {% if attempt.visitor_purpose %}
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Purpose of visit" %}</div>
+          <div class="ad-value">{{ attempt.visitor_purpose }}</div>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="ad-card">
+      <h3 class="ad-section"><i class="fas fa-clipboard-check"></i>{% translate "Induction and assessment" %}</h3>
+      <div class="ad-grid">
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Plant" %}</div>
+          <div class="ad-value">{{ attempt.plant.name }}</div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Questionnaire" %}</div>
+          <div class="ad-value">#{{ attempt.questionnaire_id }}</div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Language" %}</div>
+          <div class="ad-value">{{ attempt.language.name }}</div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Video completed" %}</div>
+          <div class="ad-value">{% if attempt.video_completed %}{% translate "Yes" %}{% else %}{% translate "No" %}{% endif %}</div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Assessment result" %}</div>
+          <div class="ad-value">{% if attempt.result %}{{ attempt.result }}{% else %}—{% endif %}</div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Score" %}</div>
+          <div class="ad-value">
+            {% if attempt.score_percentage != None %}
+              {{ attempt.score_percentage|floatformat:"-2" }}% ({{ attempt.obtained_marks|floatformat:"-2" }} / {{ attempt.total_marks|floatformat:"-2" }})
+            {% else %}—{% endif %}
+          </div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Pass mark" %}</div>
+          <div class="ad-value">
+            {% if attempt.passing_percentage != None %}
+              {{ attempt.passing_percentage|floatformat:"-2" }}%
+            {% else %}—{% endif %}
+          </div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Started" %}</div>
+          <div class="ad-value">{{ attempt.started_at|date:"d M Y, H:i" }}</div>
+        </div>
+        <div class="ad-item">
+          <div class="ad-label">{% translate "Submitted" %}</div>
+          <div class="ad-value">{{ attempt.submitted_at|date:"d M Y, H:i" }}</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="col-lg-4">
+    <section class="ad-card ad-approval-panel">
+      <h3 class="ad-section"><i class="fas fa-stamp"></i>{% translate "Approval status" %}</h3>
+      <p><span class="ad-status {{ attempt.approval_status|lower }}">{{ attempt.get_approval_status_display }}</span></p>
+
+      {% if attempt.approval_status == 'APPROVED' %}
+        <div class="ad-history text-success">
+          <strong>{% translate "Approved by" %}</strong>
+          {{ attempt.approved_by.get_full_name|default:attempt.approved_by.username|default:"—" }}
+          {% if attempt.approved_at %}<br><span class="text-muted">{{ attempt.approved_at|date:"d M Y, H:i" }}</span>{% endif %}
+        </div>
+      {% elif attempt.approval_status == 'REJECTED' %}
+        <div class="ad-history text-danger">
+          <strong>{% translate "Rejection reason" %}</strong>
+          {{ attempt.rejection_remarks|default:"—" }}
+        </div>
+      {% else %}
+        <p class="text-muted">{% translate "Review the participant and assessment details before making a decision." %}</p>
+        <div class="ad-actions">
+          <form method="post">
+            {% csrf_token %}
+            <button type="submit" name="action" value="approve" class="btn btn-success btn-block">
+              <i class="fas fa-check"></i>{% translate "Approve induction" %}
+            </button>
+          </form>
+          <form method="post">
+            {% csrf_token %}
+            <label for="rejection-remarks">{% translate "Rejection reason" %}</label>
+            <textarea id="rejection-remarks" class="form-control" name="rejection_remarks" required placeholder="{% translate 'Enter the reason for rejection' %}"></textarea>
+            <button type="submit" name="action" value="reject" class="btn btn-danger btn-block">
+              <i class="fas fa-times"></i>{% translate "Reject induction" %}
+            </button>
+          </form>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

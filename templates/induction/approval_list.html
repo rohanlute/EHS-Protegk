@@ -1,0 +1,377 @@
+{% extends 'base/base.html' %}
+{% load i18n %}
+
+{% block title %}{% translate "Induction Approvals" %}{% endblock %}
+{% block page_title %}{% translate "Induction Approvals" %}{% endblock %}
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'dashboards:home' %}">{% translate "Home" %}</a></li>
+<li class="breadcrumb-item"><a href="{% url 'induction:dashboard' %}">{% translate "Induction Management" %}</a></li>
+<li class="breadcrumb-item active">{% translate "Approvals" %}</li>
+{% endblock %}
+
+{% block content %}
+<style>
+/* ---------- Design tokens ---------- */
+:root{
+  --ap-bg:#fff;
+  --ap-border:#e3e6f0;
+  --ap-muted:#6c757d;
+  --ap-ink:#2c3e50;
+  --ap-primary:#4e73df;
+  --ap-primary-dark:#2e59d9;
+  --ap-warning:#f6c23e;
+  --ap-warning-dark:#dda20a;
+  --ap-success:#1cc88a;
+  --ap-success-dark:#13855c;
+  --ap-danger:#e74a3b;
+  --ap-danger-dark:#be2618;
+  --ap-radius:10px;
+  --ap-shadow:0 1px 3px rgba(46,89,217,.08),0 1px 2px rgba(0,0,0,.04);
+}
+
+/* ---------- Stat cards ---------- */
+.ap-stat{
+  height:100%;
+  display:flex;
+  align-items:center;
+  gap:14px;
+  padding:16px 18px;
+  background:var(--ap-bg);
+  border:1px solid var(--ap-border);
+  border-radius:var(--ap-radius);
+  box-shadow:var(--ap-shadow);
+  transition:transform .15s ease, box-shadow .15s ease;
+}
+.ap-stat:hover{transform:translateY(-1px);box-shadow:0 4px 10px rgba(46,89,217,.10)}
+.ap-stat-icon{
+  width:46px;height:46px;
+  display:flex;align-items:center;justify-content:center;
+  flex:none;
+  border-radius:var(--ap-radius);
+  color:#fff;
+  font-size:18px;
+}
+.ap-stat-icon.total{background:linear-gradient(135deg,var(--ap-primary),var(--ap-primary-dark))}
+.ap-stat-icon.pending{background:linear-gradient(135deg,var(--ap-warning),var(--ap-warning-dark))}
+.ap-stat-icon.approved{background:linear-gradient(135deg,var(--ap-success),var(--ap-success-dark))}
+.ap-stat-icon.rejected{background:linear-gradient(135deg,var(--ap-danger),var(--ap-danger-dark))}
+.ap-stat-body{min-width:0}
+.ap-stat-body b{
+  display:block;
+  color:var(--ap-ink);
+  font-size:22px;
+  font-weight:700;
+  line-height:1.15;
+  font-variant-numeric:tabular-nums;
+}
+.ap-stat-body span{
+  display:block;
+  color:var(--ap-muted);
+  font-size:11.5px;
+  letter-spacing:.05em;
+  text-transform:uppercase;
+  margin-top:2px;
+}
+
+/* ---------- Card header ---------- */
+.ap-card{border:1px solid var(--ap-border);border-radius:var(--ap-radius);box-shadow:var(--ap-shadow);overflow:hidden}
+.ap-card .card-header{
+  padding:14px 18px;
+  background:#fff;
+  border-bottom:1px solid var(--ap-border);
+}
+.ap-card .card-title{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:15px;
+  font-weight:600;
+  color:var(--ap-ink);
+}
+.ap-card .card-title i{color:var(--ap-primary)}
+
+/* ---------- Toolbar ---------- */
+.ap-toolbar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px;
+  padding:12px 14px;
+  margin-bottom:16px;
+  background:#f8f9fc;
+  border:1px solid var(--ap-border);
+  border-radius:var(--ap-radius);
+}
+.ap-search{position:relative;flex:1 1 280px;min-width:0}
+.ap-search i{
+  position:absolute;top:50%;left:12px;
+  transform:translateY(-50%);
+  color:#adb5bd;
+  pointer-events:none;
+}
+.ap-search input{
+  height:40px;
+  padding-left:36px;
+  border-radius:8px;
+  border:1px solid #d1d3e2;
+}
+.ap-search input:focus{
+  border-color:var(--ap-primary);
+  box-shadow:0 0 0 .15rem rgba(78,115,223,.15);
+}
+.ap-toolbar select{
+  height:40px;
+  min-width:170px;
+  max-width:100%;
+  border:1px solid #d1d3e2;
+  border-radius:8px;
+  padding:0 30px 0 12px;
+  background-color:#fff;
+}
+.ap-toolbar .btn{height:40px;border-radius:8px;display:inline-flex;align-items:center;gap:6px}
+.ap-toolbar .btn-primary{background:var(--ap-primary);border-color:var(--ap-primary)}
+.ap-toolbar .btn-primary:hover{background:var(--ap-primary-dark);border-color:var(--ap-primary-dark)}
+
+/* ---------- Table ---------- */
+.ap-table{margin-bottom:0;border-collapse:separate;border-spacing:0}
+.ap-table thead th{
+  padding:11px 16px;
+  background:#f8f9fc;
+  color:var(--ap-muted);
+  font-size:11.5px;
+  font-weight:600;
+  letter-spacing:.05em;
+  text-transform:uppercase;
+  border-top:0;
+  border-bottom:1px solid var(--ap-border);
+  white-space:nowrap;
+  vertical-align:middle;
+}
+.ap-table tbody td{
+  padding:14px 16px;
+  vertical-align:middle;
+  border-top:1px solid #eef0f6;
+  color:var(--ap-ink);
+  font-size:13.5px;
+}
+.ap-table tbody tr{transition:background .12s ease}
+.ap-table tbody tr:hover{background:#f8f9fc}
+.ap-table tbody tr:first-child td{border-top:0}
+.ap-table .col-idx{width:52px;color:var(--ap-muted);font-variant-numeric:tabular-nums;text-align:right}
+.ap-table .col-action{width:64px;text-align:right}
+.ap-table .num{font-variant-numeric:tabular-nums}
+
+/* Person / category cells */
+.ap-person{font-weight:600;color:var(--ap-ink);display:block;line-height:1.25;overflow-wrap:anywhere}
+.ap-sub{display:block;color:var(--ap-muted);font-size:12px;line-height:1.3;margin-top:2px;overflow-wrap:anywhere}
+.ap-chip{
+  display:inline-block;
+  padding:3px 10px;
+  border-radius:99px;
+  background:rgba(78,115,223,.1);
+  color:var(--ap-primary);
+  font-size:12px;
+  font-weight:600;
+  white-space:nowrap;
+}
+.ap-plant{font-weight:500;color:var(--ap-ink)}
+.ap-score{font-weight:600;color:var(--ap-ink);font-variant-numeric:tabular-nums}
+.ap-date{color:var(--ap-muted);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* Status pill */
+.ap-status{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:4px 10px;
+  border:1px solid;
+  border-radius:99px;
+  font-size:12px;
+  font-weight:600;
+  white-space:nowrap;
+}
+.ap-status:before{width:6px;height:6px;content:"";background:currentColor;border-radius:50%}
+.ap-status.pending{background:#fff4df;color:#9a5b00;border-color:#f3dfb2}
+.ap-status.approved{background:#dcf5e8;color:#13855c;border-color:#b5e3cb}
+.ap-status.rejected{background:#fdebea;color:#a32620;border-color:#f3c7c4}
+
+/* Action button */
+.ap-action{
+  display:inline-flex;
+  width:34px;height:34px;
+  align-items:center;justify-content:center;
+  border:1px solid #dbe1ec;
+  border-radius:8px;
+  color:var(--ap-primary);
+  background:#fff;
+  transition:background .15s ease,color .15s ease,border-color .15s ease;
+}
+.ap-action:hover,.ap-action:focus{
+  background:var(--ap-primary);
+  border-color:var(--ap-primary);
+  color:#fff;
+  text-decoration:none;
+}
+.ap-action:focus{outline:0;box-shadow:0 0 0 .15rem rgba(78,115,223,.25)}
+
+/* Empty state */
+.ap-empty{text-align:center;padding:48px 20px;color:var(--ap-muted)}
+.ap-empty i{display:block;margin-bottom:12px;font-size:32px;opacity:.6}
+.ap-empty h5{color:var(--ap-ink);font-weight:600;margin-bottom:6px}
+.ap-empty p{font-size:13px}
+
+/* Pagination */
+.ap-pagination .page-link{
+  border-radius:8px;
+  color:var(--ap-primary);
+  min-width:34px;
+  text-align:center;
+}
+.ap-pagination .page-item.disabled .page-link{
+  color:var(--ap-muted);
+  background:#f8f9fc;
+  border-color:var(--ap-border);
+}
+
+/* ---------- Responsive ---------- */
+@media(max-width:991px){
+  .ap-toolbar select{flex:1 1 180px}
+}
+@media(max-width:767px){
+  .ap-table{min-width:880px}
+  .ap-stat{padding:14px}
+  .ap-stat-icon{width:40px;height:40px;font-size:16px}
+  .ap-stat-body b{font-size:19px}
+}
+</style>
+
+<div class="row mb-3">
+  <div class="col-sm-6 col-xl-3 mb-3">
+    <div class="ap-stat">
+      <div class="ap-stat-icon total"><i class="fas fa-clipboard-list"></i></div>
+      <div class="ap-stat-body"><b>{{ total_count }}</b><span>{% translate "All reviews" %}</span></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3 mb-3">
+    <div class="ap-stat">
+      <div class="ap-stat-icon pending"><i class="fas fa-clock"></i></div>
+      <div class="ap-stat-body"><b>{{ pending_count }}</b><span>{% translate "Pending" %}</span></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3 mb-3">
+    <div class="ap-stat">
+      <div class="ap-stat-icon approved"><i class="fas fa-check"></i></div>
+      <div class="ap-stat-body"><b>{{ approved_count }}</b><span>{% translate "Approved" %}</span></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3 mb-3">
+    <div class="ap-stat">
+      <div class="ap-stat-icon rejected"><i class="fas fa-times"></i></div>
+      <div class="ap-stat-body"><b>{{ rejected_count }}</b><span>{% translate "Rejected" %}</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="card ap-card">
+  <div class="card-header">
+    <h3 class="card-title mb-0"><i class="fas fa-clipboard-check"></i>{% translate "Visitor & Contractor Induction Approvals" %}</h3>
+  </div>
+  <div class="card-body">
+    <form method="get" class="ap-toolbar" role="search">
+      <div class="ap-search">
+        <i class="fas fa-search"></i>
+        <input type="search" name="q" class="form-control" placeholder="{% translate 'Search name, company, plant, email...' %}" value="{{ q }}" aria-label="{% translate 'Search approvals' %}">
+      </div>
+      <select name="status" class="form-control" onchange="this.form.submit()" aria-label="{% translate 'Approval status' %}">
+        <option value="">{% translate "All approval statuses" %}</option>
+        <option value="PENDING" {% if status == 'PENDING' %}selected{% endif %}>{% translate "Pending" %}</option>
+        <option value="APPROVED" {% if status == 'APPROVED' %}selected{% endif %}>{% translate "Approved" %}</option>
+        <option value="REJECTED" {% if status == 'REJECTED' %}selected{% endif %}>{% translate "Rejected" %}</option>
+      </select>
+      <button type="submit" class="btn btn-primary"><i class="fas fa-search"></i>{% translate "Search" %}</button>
+      {% if q or status %}
+      <a href="{% url 'induction:approval_list' %}" class="btn btn-outline-secondary">{% translate "Clear" %}</a>
+      {% endif %}
+    </form>
+
+    {% if page.object_list %}
+    <div class="table-responsive">
+      <table class="table ap-table">
+        <thead>
+          <tr>
+            <th class="col-idx">#</th>
+            <th>{% translate "Participant" %}</th>
+            <th>{% translate "Category / Company" %}</th>
+            <th>{% translate "Plant" %}</th>
+            <th>{% translate "Assessment" %}</th>
+            <th>{% translate "Submitted" %}</th>
+            <th>{% translate "Approval" %}</th>
+            <th class="col-action">{% translate "Action" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for attempt in page %}
+          <tr>
+            <td class="col-idx">{{ forloop.counter0|add:page.start_index }}</td>
+            <td>
+              <span class="ap-person">{{ attempt.participant_name|default:"Unnamed participant" }}</span>
+              <span class="ap-sub">{{ attempt.participant_email|default:attempt.participant_mobile|default:"—" }}</span>
+            </td>
+            <td>
+              <span class="ap-chip">{{ attempt.user_category.name|default:attempt.user_category.get_slug_display }}</span>
+              <span class="ap-sub">{{ attempt.contractor_company|default:attempt.visitor_company|default:"—" }}</span>
+            </td>
+            <td><span class="ap-plant">{{ attempt.plant.name }}</span></td>
+            <td>
+              {% if attempt.result %}
+                <span class="ap-score">{{ attempt.result }}</span>
+                <span class="ap-sub num">{{ attempt.score_percentage|floatformat:"-2" }}%</span>
+              {% else %}
+                <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td><span class="ap-date">{{ attempt.submitted_at|date:"d M Y, H:i" }}</span></td>
+            <td><span class="ap-status {{ attempt.approval_status|lower }}">{{ attempt.get_approval_status_display }}</span></td>
+            <td class="col-action">
+              <a class="ap-action" href="{% url 'induction:approval_detail' attempt.pk %}" title="{% translate 'View approval details' %}" aria-label="{% translate 'View approval details' %}">
+                <i class="fas fa-eye"></i>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if page.has_other_pages %}
+    <nav class="mt-3" aria-label="{% translate 'Approval list pages' %}">
+      <ul class="pagination pagination-sm justify-content-center mb-0 ap-pagination">
+        {% if page.has_previous %}
+        <li class="page-item">
+          <a class="page-link" href="?page={{ page.previous_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if status %}&status={{ status|urlencode }}{% endif %}" aria-label="{% translate 'Previous page' %}">
+            <i class="fas fa-chevron-left"></i>
+          </a>
+        </li>
+        {% endif %}
+        <li class="page-item disabled"><span class="page-link">{{ page.number }} / {{ page.paginator.num_pages }}</span></li>
+        {% if page.has_next %}
+        <li class="page-item">
+          <a class="page-link" href="?page={{ page.next_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if status %}&status={{ status|urlencode }}{% endif %}" aria-label="{% translate 'Next page' %}">
+            <i class="fas fa-chevron-right"></i>
+          </a>
+        </li>
+        {% endif %}
+      </ul>
+    </nav>
+    {% endif %}
+
+    {% else %}
+    <div class="ap-empty">
+      <i class="fas fa-inbox"></i>
+      <h5>{% translate "No induction approvals found" %}</h5>
+      <p class="mb-0">{% translate "Completed visitor and contractor inductions assigned to you will appear here." %}</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
