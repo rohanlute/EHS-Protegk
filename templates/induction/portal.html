@@ -116,6 +116,17 @@ h1{font-size:24px;line-height:1.28;font-weight:800;letter-spacing:-.022em;margin
 .row span{color:var(--mut)}.g{color:#157347}.r{color:var(--bad)}
 
 .nav{display:flex;gap:12px;margin-top:26px}
+.otp-panel{display:grid;gap:10px;margin-top:10px}
+.otp-send{width:100%;min-height:48px}
+.otp-send-content{display:inline-flex;align-items:center;justify-content:center;gap:9px}
+.otp-spinner{width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:otp-spin .7s linear infinite}
+@keyframes otp-spin{to{transform:rotate(360deg)}}
+.otp-row{display:flex;align-items:stretch;gap:10px}
+.otp-row .in{flex:1;min-width:0;margin-top:0}
+.otp-row .btn{flex:none;min-width:132px;min-height:50px}
+.otp-status{color:var(--mut);font-size:12px;font-weight:600}
+.otp-status.verified{color:var(--ok)}
+[hidden]{display:none!important}
 .btn{position:relative;overflow:hidden;flex:1;min-height:54px;border-radius:17px;border:0;color:#fff;font:inherit;font-size:16px;font-weight:700;letter-spacing:.005em;cursor:pointer;padding:0 18px;
   background:linear-gradient(135deg,#0B7C86 0%,#14B2BE 100%);
   transition:transform .15s,box-shadow .25s,filter .2s;
@@ -146,6 +157,7 @@ h1{font-size:24px;line-height:1.28;font-weight:800;letter-spacing:-.022em;margin
   background-repeat:no-repeat;background-position:right 16px center}
 [dir=rtl] .in-sel{background-position:left 16px center}
 .in-sel:invalid,.in-sel.empty{color:#8A98AE}
+.person-search{position:relative}.person-results{position:absolute;z-index:20;top:calc(100% + 4px);inset-inline:0;max-height:240px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 28px rgba(11,27,51,.16)}.person-result{display:block;width:100%;padding:12px 15px;border:0;background:#fff;text-align:start;font:inherit;color:var(--ink);cursor:pointer}.person-result:hover,.person-result:focus{background:var(--tint);outline:0}.person-empty{padding:12px 15px;color:var(--mut);font-size:13px}
 .err{color:var(--bad);font-size:13px;font-weight:600;display:block;margin-top:5px}
 .note{background:linear-gradient(135deg,#EAF8F0,#E0F4E9);color:#14663D;border:1px solid #C6E9D5;border-radius:14px;padding:11px 14px;margin:0 0 16px;font-size:14px;font-weight:600}
 .warn{background:linear-gradient(135deg,#FFF8EA,#FFF3DC);color:#7A4A00;border:1px solid #F2DDB0;border-radius:16px;padding:13px 15px;margin:14px 0;font-size:14px;text-align:start}
@@ -175,6 +187,7 @@ h1{font-size:24px;line-height:1.28;font-weight:800;letter-spacing:-.022em;margin
 .v-ctrl{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:26px 12px 10px;background:linear-gradient(to top,rgba(0,0,0,.9),transparent);color:#fff;z-index:4;opacity:0;transition:opacity .2s}
 .vp:hover .v-ctrl,.vp.paused .v-ctrl,.vp.minimized .v-ctrl,.vp.pfs .v-ctrl,.vp:focus-within .v-ctrl{opacity:1}
 @media (hover:none){.v-ctrl{opacity:1}}
+@media(max-width:420px){.otp-row{flex-direction:column}.otp-row .btn{width:100%}}
 .v-ctrl button{flex:none;min-width:36px;height:36px;background:rgba(255,255,255,.16);border:0;border-radius:10px;color:#fff;padding:0 9px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:manipulation;transition:background .15s}
 .v-ctrl button:hover{background:rgba(255,255,255,.32)}
 .v-ctrl svg{width:20px;height:20px;display:block}
@@ -284,6 +297,7 @@ const CFG = {
     start: "{% url 'induction:portal_start' token %}",
     submit: "{% url 'induction:portal_submit' token %}",
     lookup: "{% url 'induction:portal_employee_lookup' token %}"
+    , users: "{% url 'induction:portal_users' token %}", otp: "{% url 'induction:portal_email_otp' token %}"
   }
 };
 
@@ -305,7 +319,7 @@ function googleTranslateElementInit() {
 /* ---------- immutable config ----------------------------------------- */
 const STEPS = ['welcome','category','details','video','assessment','submitted'];
 const STEP_LABELS = ['QR Verification','User Category','Personal Details','Safety Video','Assessment','Submission'];
-const FKEY = {participant_name:'Full Name',participant_mobile:'Mobile Number',participant_email:'Email Address',employee_id:'Employee ID',department:'Department',
+const FKEY = {participant_name:'Full Name',participant_mobile:'Mobile Number',participant_email:'Email Address',employee_id:'Employee ID',department:'Department',visitor_person_to_meet:'Person to Meet',
   contractor_company:'Contractor Company Name',contractor_id:'Contractor ID',visitor_company:'Company Name',visitor_purpose:'Purpose of Visit',visitor_person_to_meet:'Person to Meet'};
 const NATIVE = {
   en:'English', as:'অসমীয়া (Assamese)', bn:'বাংলা (Bengali)', brx:'बड़ो (Bodo)', doi:'डोगरी (Dogri)', gu:'ગુજરાતી (Gujarati)',
@@ -323,7 +337,8 @@ const RTL = ['sd', 'ks', 'ur'];
 
 const AUTO_KEYS = ['participant_name','participant_email','participant_mobile','department'];
 const KEY = 'ehs_induction_' + CFG.token;
-const INIT = {step:'welcome', lang:'en', vlang:null, cat:null, form:{}, auto:false, qi:0, ans:{}, videoDone:false, attemptUuid:null, result:null};
+const INIT = {step:'welcome', lang:'en', vlang:null, cat:null, form:{}, auto:false, qi:0, ans:{}, videoDone:false, attemptUuid:null, result:null,
+  emailVerified:false, otpSent:false, otpEmail:'', otpSending:false, otpResendUntil:0};
 const HANDOFF = 'ehs_handoff_' + CFG.token;
 
 /* ---------- mutable state -------------------------------------------- */
@@ -341,6 +356,8 @@ let confirmOpen = false;
 let busy = false;
 let empLookupTimer = null;
 let empLookupSeq = 0;
+let userLookupTimer = null;
+let userLookupSeq = 0;
 const empLookupCache = new Map();
 
 const $app = document.getElementById('app');
@@ -499,6 +516,15 @@ const vName = l => NATIVE[l.code] || l.name || l.code;
 const fieldInput = (c, f) => {
   const deps = Array.isArray(C && C.departments) ? C.departments : [];
   if (!f || !f.name) return '';
+  if (f.name === 'visitor_person_to_meet' && ['visitor','contractor'].includes(c.slug)) {
+    const selected = Boolean(S.form.visitor_person_to_meet);
+    const prompt=c.slug==='contractor'&&!S.form.department?'Select department first':(selected?'':'Search by name (type at least 2 characters)');
+    const matches = Array.isArray(C && C.users) ? C.users : [];
+    const results = !selected && S.personSearch && S.personSearch.length >= 2
+      ? (matches.length ? matches.map(u => `<button type="button" class="person-result" data-a="pickPerson" data-id="${u.id}" data-name="${esc(u.name)}">${esc(u.name)}</button>`).join('') : '<div class="person-empty">No matching users found.</div>')
+      : '';
+    return `<div class="person-search"><input class="in notranslate" name="person_search" type="search" autocomplete="off" value="${esc(selected ? (S.personSearch || '') : (S.personSearch || ''))}" placeholder="${prompt}" ${c.slug==='contractor'&&!S.form.department?'disabled':''}>${results?`<div class="person-results">${results}</div>`:''}</div>`;
+  }
   if (f.name === 'department' && c.slug === 'contractor' && deps.length) {
     const cur = S.form.department || '';
     const list = cur && !deps.includes(cur) ? [cur, ...deps] : deps;
@@ -508,7 +534,8 @@ const fieldInput = (c, f) => {
     </select>`;
   }
   const n = f.name;
-  return `<input class="in notranslate" translate="no" name="${n}" type="${n.includes('email') ? 'email' : n.includes('mobile') ? 'tel' : 'text'}" inputmode="${n.includes('mobile') ? 'numeric' : 'text'}" value="${esc(S.form[n] || '')}" autocomplete="off">`;
+  const disabled = n === 'participant_email' && S.otpSending ? 'disabled' : '';
+  return `<input class="in notranslate" translate="no" name="${n}" type="${n.includes('email') ? 'email' : n.includes('mobile') ? 'tel' : 'text'}" inputmode="${n.includes('mobile') ? 'numeric' : 'text'}" value="${esc(S.form[n] || '')}" autocomplete="off" ${disabled}>`;
 };
 
 function lookupEmployee(rawId) {
@@ -595,7 +622,11 @@ const views = {
     ${S.auto ? `<div class="note">✓ Details filled from employee records</div>` : ''}
     ${fields.length ? fields.map(f => `<label class="lbl">${esc(FKEY[f.name] || f.label)}${f.required ? ' *' : ' (optional)'}
       ${fieldInput(c, f)}
-      <span class="err">${errors[f.name] ? esc(errors[f.name]) : ''}</span></label>`).join('') : `<div class="warn">This category has no additional fields configured.</div>`}
+      <span class="err">${errors[f.name] ? esc(errors[f.name]) : ''}</span>${f.name==='participant_email' && ['visitor','contractor'].includes(c.slug)?`<div class="otp-panel">
+        ${S.emailVerified ? '' : `<button type="button" class="btn gh otp-send" data-a="sendOtp" aria-busy="${S.otpSending}" ${canSendOtp() && !S.otpSending && !otpCooldownRemaining() ? '' : 'disabled'}>${otpSendButtonContent()}</button>`}
+        <div class="otp-row otp-entry" ${S.otpSent && !S.emailVerified ? '' : 'hidden'}><input class="in" name="participant_otp" placeholder="Enter OTP" aria-label="Enter OTP" value="${esc(S.form.participant_otp || '')}"><button type="button" class="btn gh" data-a="verifyOtp">Verify OTP</button></div>
+        <small class="otp-status ${S.emailVerified ? 'verified' : ''}" aria-live="polite">${S.otpSending?'Sending OTP...':(S.emailVerified?'Email verified':(S.otpSent?'OTP sent to email':''))}</small>
+      </div>`:''}</label>`).join('') : `<div class="warn">This category has no additional fields configured.</div>`}
     <div class="nav"><button class="btn gh" data-a="toCat">Previous</button><button class="btn" data-a="toVideo">Next</button></div></section>`;
   },
 
@@ -656,6 +687,7 @@ const views = {
     <div class="row"><span>Score</span><b>${num(r.obtained_marks)} / ${num(r.total_marks)}</b></div>
     <div class="row"><span>Pass mark</span><b>${num(r.passing_percentage)}%</b></div>
     <div class="row"><span>Result</span><b class="${pass ? 'g' : 'r'}">${pass ? 'PASS' : 'FAIL'}</b></div>
+    ${r.approval_status === 'PENDING' ? `<p class="muted" style="margin-top:14px">Your induction has been sent to the person you selected for approval.</p>` : ''}
     ${pass ? `<div class="nav"><button class="btn" data-a="exit">Exit</button></div>`
       : `<div class="nav"><button class="btn" data-a="retakeVideo">Rewatch Video</button><button class="btn gh" data-a="retake">Retake Assessment</button></div>`}</section>`;
   },
@@ -715,13 +747,14 @@ function render() {
       <button class="lang notranslate" translate="no" data-a="openLang" aria-haspopup="dialog" aria-label="Language"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg><span>${esc(parts(S.lang)[0])}</span></button></header>
     <div class="prog"><div class="stp">${STEPS.map((_, k) => `<span class="${k < i ? 'done' : k === i ? 'cur' : ''}">${k < i ? '✓' : k + 1}</span>`).join('<b></b>')}</div>
     <div class="plab">${isExit ? 'All steps completed' : `Step ${i + 1} / 6 — ${STEP_LABELS[i]}`}</div></div>
-    ${banner ? `<div class="warn m">${esc(banner)}</div>` : ''}
+    ${banner && !confirmOpen ? `<div class="warn m">${esc(banner)}</div>` : ''}
     ${noMT ? `<div class="warn m">Automatic translation is not available for this language yet. Text is shown in English.</div>` : ''}
     <div class="${enter ? 'enter' : ''}">${body}</div>
     <div class="foot notranslate" translate="no">EHS Induction · Everest Industries</div>
     ${langOpen ? langSheet() : ''}
-    ${confirmOpen ? `<div class="ov"><div class="dlg"><h1>Submit your answers?</h1><p class="muted">You cannot change your answers after submitting.</p>
-      <div class="nav"><button class="btn gh" data-a="cancel">Cancel</button><button class="btn" data-a="doSubmit" ${busy ? 'disabled' : ''}>Yes, submit</button></div></div></div>` : ''}`;
+    ${confirmOpen ? `<div class="ov"><div class="dlg"><h1>Submit your answers?</h1><p class="muted">${busy ? `<span class="otp-send-content"><span class="otp-spinner" aria-hidden="true"></span>Submitting attempt...</span>` : 'You cannot change your answers after submitting.'}</p>
+      ${!busy && banner ? `<div class="warn" role="alert">${esc(banner)}</div>` : ''}
+      <div class="nav"><button class="btn gh" data-a="cancel" ${busy ? 'disabled' : ''}>Cancel</button><button class="btn" data-a="doSubmit" aria-busy="${busy}" ${busy ? 'disabled' : ''}>${busy ? 'Submitting attempt...' : 'Yes, submit'}</button></div></div></div>` : ''}`;
   if (S.step === 'video' && C && C.video) bindVideo();
   if (enter && S.step === 'submitted') countUp();
   if (enter) window.scrollTo({top: 0});
@@ -839,6 +872,36 @@ function validate() {
   return !Object.keys(errors).length;
 }
 
+function canSendOtp() {
+  const email = (S.form.participant_email || '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+}
+
+function otpCooldownRemaining() {
+  return Math.max(0, (S.otpResendUntil || 0) - Date.now());
+}
+
+function otpSendButtonContent() {
+  if (S.otpSending) return '<span class="otp-send-content"><span class="otp-spinner" aria-hidden="true"></span>Sending OTP...</span>';
+  const remaining = Math.ceil(otpCooldownRemaining() / 1000);
+  if (!S.otpResendUntil) return 'Send OTP';
+  return `Resend OTP${remaining ? ` (${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')})` : ''}`;
+}
+
+let otpCountdownTimer = null;
+function updateOtpCountdown() {
+  const button = document.querySelector('.otp-send');
+  const remaining = otpCooldownRemaining();
+  if (button) {
+    button.disabled = !canSendOtp() || S.otpSending || remaining > 0;
+    button.innerHTML = otpSendButtonContent();
+  }
+  if (!remaining && otpCountdownTimer) {
+    clearInterval(otpCountdownTimer);
+    otpCountdownTimer = null;
+  }
+}
+
 async function startAttempt() {
   if (busy) return;
   busy = true;
@@ -875,7 +938,7 @@ async function startAttempt() {
 async function submitAttempt() {
   if (busy) return;
   busy = true;
-  confirmOpen = false;
+  banner = '';
   render();
   try {
     const { ok, j } = await post(CFG.url.submit, {
@@ -883,7 +946,7 @@ async function submitAttempt() {
       video_completed: S.videoDone,
       answers: S.ans
     });
-    if (ok && j.ok) { S.result = j; S.step = 'submitted'; }
+    if (ok && j.ok) { S.result = j; S.step = 'submitted'; confirmOpen = false; }
     else { banner = j.error || 'Something went wrong. Please try again.'; }
   } catch (e) {
     banner = 'Something went wrong. Please try again.';
@@ -897,6 +960,38 @@ const go = step => { S.step = step; banner = ''; save(); render(); };
 
 /* ---------- actions -------------------------------------------------- */
 const actions = {
+  sendOtp: async () => {
+    if (S.otpSending || otpCooldownRemaining() || S.emailVerified) return;
+    const email=(S.form.participant_email||'').trim();
+    if (!canSendOtp()) { banner='Enter a valid email address before sending an OTP.'; render(); return; }
+    S.otpSending=true;
+    banner='';
+    render();
+    try {
+      const {ok,j}=await post(CFG.url.otp,{action:'send',email:email.toLowerCase(),user_category:S.cat});
+      if (ok) {
+        S.otpSent=true;
+        S.emailVerified=false;
+        S.otpEmail=email.toLowerCase();
+        S.form.participant_otp='';
+        S.otpResendUntil=Date.now()+120000;
+        if (otpCountdownTimer) clearInterval(otpCountdownTimer);
+        otpCountdownTimer=setInterval(updateOtpCountdown, 1000);
+      }
+      banner=j.error||j.message||'';
+    } catch(e) { banner='Could not send OTP.'; }
+    S.otpSending=false;
+    render();
+  },
+  verifyOtp: async () => {
+    const email=(S.form.participant_email||'').trim().toLowerCase(), otp=S.form.participant_otp||'';
+    try {
+      const {ok,j}=await post(CFG.url.otp,{action:'verify',email,otp,user_category:S.cat});
+      S.emailVerified=!!ok;
+      banner=j.error||'';
+    } catch(e) { banner='Could not verify OTP.'; }
+    render();
+  },
   toWelcome: () => go('welcome'),
   toCat: () => go('category'),
   cat: d => {
@@ -909,8 +1004,11 @@ const actions = {
       empLookupSeq = 0;
       clearTimeout(empLookupTimer);
     }
-    S.cat = id; save(); render();
+    S.cat = id; S.emailVerified=false; S.otpSent=false; S.otpEmail=''; S.form.participant_otp=''; S.otpSending=false; S.otpResendUntil=0;
+    if (otpCountdownTimer) { clearInterval(otpCountdownTimer); otpCountdownTimer=null; }
+    S.personSearch=''; C.users=[]; userLookupSeq++; clearTimeout(userLookupTimer); save(); render();
   },
+  pickPerson: d => { S.form.visitor_person_to_meet=String(d.id); S.personSearch=d.name; C.users=[]; userLookupSeq++; clearTimeout(userLookupTimer); delete errors.visitor_person_to_meet; save(); render(); },
   toDetails: () => go('details'),
   toVideo: () => (validate() ? go('video') : render()),
 
@@ -927,8 +1025,8 @@ const actions = {
   goQ: d => { S.qi = Number(d.i); save(); render(); },
   prevQ: () => { S.qi = Math.max(0, S.qi - 1); save(); render(); },
   nextQ: () => { S.qi = Math.min((C && C.questions ? C.questions.length : 1) - 1, S.qi + 1); save(); render(); },
-  ask: () => { confirmOpen = true; render(); },
-  cancel: () => { confirmOpen = false; render(); },
+  ask: () => { if (!busy) { confirmOpen = true; banner = ''; render(); } },
+  cancel: () => { if (!busy) { confirmOpen = false; banner = ''; render(); } },
   doSubmit: () => { submitAttempt(); },
   retake: () => {
     S.attemptUuid = null; S.ans = {}; S.qi = 0; S.videoDone = true; S.result = null; confirmOpen = false;
@@ -953,19 +1051,47 @@ $app.addEventListener('click', e => {
   if (a && actions[a]) actions[a](b.dataset);
 });
 $app.addEventListener('change', e => {
+  if (e.target.name && e.target.name !== 'department') { S.form[e.target.name]=e.target.value; save(); }
   if (e.target.id === 'lang') setLang(e.target.value);
   if (e.target.id === 'vsel') {
     S.vlang = e.target.value;
     S.videoDone = false;
     loadContent();
   }
+  if (e.target.name === 'department') { S.form.department=e.target.value; S.form.visitor_person_to_meet=''; S.personSearch=''; C.users=[]; userLookupSeq++; clearTimeout(userLookupTimer); save(); render(); }
 });
 $app.addEventListener('input', e => {
   if (e.target.id === 'lq') { langQ = e.target.value; document.getElementById('ll').innerHTML = langListHTML(); return; }
   const n = e.target.name; if (!n) return;
+  if (n === 'person_search') {
+    S.personSearch=e.target.value.trim();
+    S.form.visitor_person_to_meet='';
+    delete errors.visitor_person_to_meet;
+    clearTimeout(userLookupTimer);
+    C.users=[];
+    if (S.personSearch.length < 2) { repaintPersonSearch(); return; }
+    repaintPersonSearch();
+    userLookupTimer=setTimeout(() => loadUsers(S.personSearch), 250);
+    return;
+  }
   S.form[n] = e.target.value; delete errors[n];
+  if (n === 'participant_email') {
+    S.emailVerified = false;
+    if (e.target.value.trim().toLowerCase() !== (S.otpEmail || '').toLowerCase()) {
+      S.otpSent = false;
+      S.otpEmail = '';
+      S.form.participant_otp = '';
+      const otpEntry = document.querySelector('.otp-entry');
+      if (otpEntry) otpEntry.hidden = true;
+      const otpStatus = document.querySelector('.otp-status');
+      if (otpStatus) { otpStatus.textContent = ''; otpStatus.classList.remove('verified'); }
+    }
+    const sendButton = document.querySelector('[data-a="sendOtp"]');
+    if (sendButton) sendButton.disabled = !canSendOtp();
+  }
+  if (n === 'participant_name' && ['visitor','contractor'].includes((cat()||{}).slug)) S.form.participant_name=e.target.value;
   if (e.target.tagName === 'SELECT') e.target.classList.toggle('empty', !e.target.value);
-  if (e.target.nextElementSibling) e.target.nextElementSibling.textContent = '';
+  if (n !== 'participant_otp' && e.target.nextElementSibling) e.target.nextElementSibling.textContent = '';
   if (n === 'employee_id') {
     if (S.auto) S.auto = false;
     clearTimeout(empLookupTimer);
@@ -976,6 +1102,9 @@ $app.addEventListener('input', e => {
   }
   save();
 });
+
+async function loadUsers(term){ const c=cat(); if(!c||!['visitor','contractor'].includes(c.slug)||!term||term.length<2) return; if(c.slug==='contractor'&&!S.form.department){C.users=[];return;} const seq=++userLookupSeq; const params=new URLSearchParams({q:term}); if(c.slug==='contractor')params.set('department',S.form.department); try{const r=await fetch(CFG.url.users+'?'+params.toString()); const j=await r.json(); if(seq!==userLookupSeq||term!==S.personSearch)return; C.users=j.users||[]; repaintPersonSearch();}catch(e){if(seq===userLookupSeq){C.users=[];repaintPersonSearch();}} }
+function repaintPersonSearch(){const active=document.activeElement;const focused=active&&active.name==='person_search';const start=focused?active.selectionStart:null;render();if(focused){const input=document.querySelector('[name=person_search]');if(input){input.focus();const pos=Math.min(start??input.value.length,input.value.length);input.setSelectionRange(pos,pos);}}}
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && pfsOn) { pseudoFS(false); return; }
