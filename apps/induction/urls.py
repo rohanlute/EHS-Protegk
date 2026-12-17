@@ -32,6 +32,8 @@ urlpatterns = [
 
     # Scorecard
     path('scorecard/', views.ScorecardListView.as_view(), name='scorecard_list'),
+    path('approvals/', views.InductionApprovalListView.as_view(), name='approval_list'),
+    path('approvals/<int:pk>/', views.InductionApprovalDetailView.as_view(), name='approval_detail'),
     path('scorecard/export/', views.ScorecardExportView.as_view(), name='scorecard_export'),
 
     # Public QR portal (no login)
@@ -43,4 +45,6 @@ urlpatterns = [
     path('qr/download/<int:plant_id>/', views.QRPosterDownloadView.as_view(), name='qr_download'),
     path('scorecard/<int:pk>/', views.ScorecardDetailView.as_view(), name='scorecard_detail'),
     path('portal/<str:token>/employee-lookup/', views.portal_employee_lookup, name='portal_employee_lookup'),
+    path('portal/<str:token>/users/', views.PortalUsersView.as_view(), name='portal_users'),
+    path('portal/<str:token>/email-otp/', views.PortalEmailOTPView.as_view(), name='portal_email_otp'),
 ]

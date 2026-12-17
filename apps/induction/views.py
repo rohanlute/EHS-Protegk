@@ -7,6 +7,8 @@ import json
 import logging
 import mimetypes
 import os
+import secrets
+from types import SimpleNamespace
 import tempfile
 import zipfile
 from datetime import timedelta
@@ -1577,6 +1579,23 @@ class PortalStartView(PortalTokenMixin, View):
             return JsonResponse({'ok': False, 'errors': form.errors.get_json_data()}, status=400)
 
         d = form.cleaned_data
+        # Person to Meet is selected from users assigned to this QR plant.
+        approval_user = None
+        needs_approval = d['user_category'].slug in ('visitor', 'contractor')
+        if needs_approval:
+            User = get_user_model()
+            users = User.objects.filter(is_active=True).filter(
+                Q(plant=qr.plant) | Q(assigned_plants=qr.plant)
+            ).distinct()
+            if d['user_category'].slug == 'contractor':
+                users = users.filter(department__name=d.get('department', ''))
+            try:
+                selected_user = users.get(pk=int(d['visitor_person_to_meet']))
+            except (User.DoesNotExist, TypeError, ValueError):
+                return JsonResponse({'ok': False, 'errors': {'visitor_person_to_meet': [{'message': 'Select a valid plant user.'}]}}, status=400)
+            d['visitor_person_to_meet'] = selected_user.get_full_name().strip() or selected_user.username
+            form.cleaned_data['visitor_person_to_meet'] = d['visitor_person_to_meet']
+            approval_user = selected_user
         # real language from the code the page sends; the form's id is only the fallback
         language = _resolve_language(data.get('language_code')) or d['language']
         # the video that was actually on screen (may differ from the page language)
@@ -1587,11 +1606,78 @@ class PortalStartView(PortalTokenMixin, View):
             plant=qr.plant, qr_code=qr, questionnaire=questionnaire,
             user_category=d['user_category'], language=language,
             video=video,
+            person_to_meet_user=approval_user,
+            approval_status='PENDING' if needs_approval else 'NOT_REQUIRED',
             **form.participant_data(),
         )
         return JsonResponse({'ok': True, 'attempt_uuid': str(attempt.attempt_uuid),
                              'attempt_no': attempt.attempt_no,
                              'language': language.code})
+
+
+class PortalUsersView(PortalTokenMixin, View):
+    http_method_names = ['get']
+
+    def get(self, request, token):
+        plant = self.get_qr().plant
+        User = get_user_model()
+        qs = User.objects.filter(is_active=True).filter(Q(plant=plant) | Q(assigned_plants=plant))
+        department = request.GET.get('department', '').strip()
+        if department:
+            qs = qs.filter(department__name=department)
+        search = request.GET.get('q', '').strip()
+        if len(search) < 2:
+            return JsonResponse({'users': []})
+        name_parts = search.split(maxsplit=1)
+        name_query = Q(first_name__icontains=search) | Q(last_name__icontains=search) | Q(username__icontains=search)
+        if len(name_parts) == 2:
+            name_query |= Q(first_name__icontains=name_parts[0], last_name__icontains=name_parts[1])
+        matches = qs.filter(name_query).order_by('first_name', 'last_name', 'username').distinct()[:20]
+        return JsonResponse({'users': [{'id': u.pk, 'name': u.get_full_name().strip() or u.username}
+                                      for u in matches]})
+
+
+class PortalEmailOTPView(PortalTokenMixin, View):
+    http_method_names = ['post']
+
+    def post(self, request, token):
+        data = _payload(request)
+        try:
+            category = UserCategory.objects.get(pk=data.get('user_category'), is_active=True)
+        except (UserCategory.DoesNotExist, TypeError, ValueError):
+            return JsonResponse({'ok': False, 'error': 'Select a valid participant category.'}, status=400)
+        if category.slug not in ('visitor', 'contractor'):
+            return JsonResponse({'ok': False, 'error': 'Email OTP is available only for visitors and contractors.'}, status=400)
+
+        email = str(data.get('email', '')).strip().lower()
+        action = data.get('action')
+        if action == 'verify':
+            saved = request.session.get(f'induction_otp_{token}') or {}
+            valid = saved.get('email') == email and saved.get('code') == str(data.get('otp', '')).strip() and saved.get('expires', 0) >= timezone.now().timestamp()
+            if valid:
+                request.session[f'induction_verified_email_{token}'] = email
+                return JsonResponse({'ok': True})
+            return JsonResponse({'ok': False, 'error': 'Invalid or expired OTP.'}, status=400)
+        from django.core.validators import validate_email
+        from django.core.exceptions import ValidationError
+        try:
+            validate_email(email)
+        except ValidationError:
+            return JsonResponse({'ok': False, 'error': 'Enter a valid email address.'}, status=400)
+        code = f'{secrets.randbelow(1000000):06d}'
+        from apps.notifications.services import NotificationService
+        sent = NotificationService.send_email(
+            SimpleNamespace(email=email),
+            'EHS Induction - Email verification code',
+            f'Your EHS Induction verification code is {code}. It expires in 10 minutes.',
+            html_template='emails/induction/otp_verification.html',
+            context={'otp_code': code, 'expiry_minutes': 10},
+        )
+        if not sent:
+            return JsonResponse({'ok': False, 'error': 'Could not send verification email. Please try again.'}, status=503)
+        request.session[f'induction_otp_{token}'] = {'email': email, 'code': code, 'expires': timezone.now().timestamp() + 600}
+        request.session.pop(f'induction_verified_email_{token}', None)
+        return JsonResponse({'ok': True, 'message': 'Verification code sent.'})
 
 
 class PortalSubmitView(PortalTokenMixin, View):
@@ -1666,6 +1752,33 @@ class PortalSubmitView(PortalTokenMixin, View):
             attempt.video_completed = bool(data.get('video_completed'))
             attempt.finalize()
 
+            if attempt.approval_status == 'PENDING' and attempt.person_to_meet_user_id:
+                from apps.notifications.services import NotificationService
+                approver_email = attempt.person_to_meet_user.email
+                if approver_email:
+                    approval_url = request.build_absolute_uri(
+                        reverse('induction:approval_detail', args=[attempt.pk]))
+                    approval_message = (
+                        f'{attempt.participant_name} completed a {attempt.user_category.name or attempt.user_category.slug} '
+                        f'induction at {attempt.plant.name}. Please review it here: {approval_url}')
+                    notification = lambda: NotificationService.send_email(
+                        SimpleNamespace(email=approver_email),
+                        'Induction attempt awaiting your approval',
+                        approval_message,
+                        html_template='emails/induction/approval_pending.html',
+                        context={
+                            'participant_name': attempt.participant_name,
+                            'category_name': attempt.user_category.name or attempt.user_category.slug,
+                            'plant_name': attempt.plant.name,
+                            'company_name': attempt.contractor_company or attempt.visitor_company,
+                            'submitted_at': attempt.submitted_at,
+                            'result': attempt.result,
+                            'score_percentage': attempt.score_percentage,
+                            'approval_url': approval_url,
+                        },
+                    )
+                    transaction.on_commit(notification)
+
         return JsonResponse({
             'ok': True,
             'obtained_marks': str(attempt.obtained_marks),
@@ -1673,8 +1786,103 @@ class PortalSubmitView(PortalTokenMixin, View):
             'percentage': str(attempt.score_percentage),
             'passing_percentage': str(attempt.passing_percentage),
             'result': attempt.result,
+            'approval_status': attempt.approval_status,
             'attempt_no': attempt.attempt_no,
         })
+
+
+class InductionApprovalListView(LoginRequiredMixin, ListView):
+    template_name = 'induction/approval_list.html'
+    context_object_name = 'attempts'
+    paginate_by = 10
+
+    def get_queryset(self):
+        qs = (InductionAttempt.objects
+              .filter(person_to_meet_user=self.request.user,
+                      status='SUBMITTED',
+                      approval_status__in=['PENDING', 'APPROVED', 'REJECTED'],
+                      user_category__slug__in=['visitor', 'contractor'])
+              .select_related('plant', 'user_category', 'person_to_meet_user', 'approved_by')
+              .order_by('-submitted_at', '-started_at'))
+
+        self.q = self.request.GET.get('q', '').strip()
+        self.approval_status = self.request.GET.get('status', '').strip()
+        if self.q:
+            qs = qs.filter(
+                Q(participant_name__icontains=self.q)
+                | Q(participant_email__icontains=self.q)
+                | Q(participant_mobile__icontains=self.q)
+                | Q(plant__name__icontains=self.q)
+                | Q(visitor_company__icontains=self.q)
+                | Q(contractor_company__icontains=self.q)
+                | Q(contractor_id__icontains=self.q)
+            )
+        if self.approval_status in ('PENDING', 'APPROVED', 'REJECTED'):
+            qs = qs.filter(approval_status=self.approval_status)
+        return qs
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        assigned = InductionAttempt.objects.filter(
+            person_to_meet_user=self.request.user,
+            status='SUBMITTED',
+            approval_status__in=['PENDING', 'APPROVED', 'REJECTED'],
+            user_category__slug__in=['visitor', 'contractor'],
+        )
+        ctx.update(
+            page=ctx['page_obj'],
+            q=self.q,
+            status=self.approval_status,
+            total_count=assigned.count(),
+            pending_count=assigned.filter(approval_status='PENDING').count(),
+            approved_count=assigned.filter(approval_status='APPROVED').count(),
+            rejected_count=assigned.filter(approval_status='REJECTED').count(),
+        )
+        return ctx
+
+
+class InductionApprovalDetailView(LoginRequiredMixin, View):
+    template_name = 'induction/approval_detail.html'
+
+    def get_attempt_queryset(self):
+        return (InductionAttempt.objects
+                .filter(person_to_meet_user=self.request.user,
+                        status='SUBMITTED',
+                        approval_status__in=['PENDING', 'APPROVED', 'REJECTED'],
+                        user_category__slug__in=['visitor', 'contractor'])
+                .select_related(
+                    'plant', 'user_category', 'person_to_meet_user', 'approved_by',
+                    'questionnaire', 'language', 'video',
+                ))
+
+    def get(self, request, pk):
+        attempt = get_object_or_404(self.get_attempt_queryset(), pk=pk)
+        return render(request, self.template_name, {'attempt': attempt})
+
+    def post(self, request, pk):
+        attempt = get_object_or_404(
+            self.get_attempt_queryset(),
+            pk=pk, approval_status='PENDING',
+        )
+        action = request.POST.get('action')
+        if action == 'reject':
+            remarks = request.POST.get('rejection_remarks', '').strip()
+            if not remarks:
+                messages.error(request, 'Enter a reason to reject this induction.')
+                return redirect('induction:approval_detail', pk=attempt.pk)
+            attempt.approval_status = 'REJECTED'
+            attempt.rejection_remarks = remarks
+        elif action == 'approve':
+            attempt.approval_status = 'APPROVED'
+            attempt.approved_by = request.user
+            attempt.approved_at = timezone.now()
+            attempt.rejection_remarks = ''
+        else:
+            messages.error(request, 'Choose approve or reject.')
+            return redirect('induction:approval_detail', pk=attempt.pk)
+        attempt.save(update_fields=['approval_status', 'approved_by', 'approved_at', 'rejection_remarks'])
+        messages.success(request, f"{attempt.participant_name}'s induction was {attempt.approval_status.lower()}.")
+        return redirect('induction:approval_detail', pk=attempt.pk)
 
 
 @require_GET
