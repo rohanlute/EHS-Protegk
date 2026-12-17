@@ -212,7 +212,10 @@ class NotificationService:
             if html_content:
                 email.attach_alternative(html_content, "text/html")
 
-            email.send(fail_silently=False)
+            sent_count = email.send(fail_silently=False)
+            if sent_count != 1:
+                logger.error("Email backend accepted no message for %s", recipient.email)
+                return False
             logger.info(f"Email sent successfully to {recipient.email}")
             return True
 
