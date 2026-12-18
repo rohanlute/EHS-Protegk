@@ -332,17 +332,19 @@
       {% else %}
         <p class="text-muted">{% translate "Review the participant and assessment details before making a decision." %}</p>
         <div class="ad-actions">
-          <form method="post">
+          <form method="post" class="approval-decision-form" data-action-label="{% translate 'Approving the assessment…' %}">
             {% csrf_token %}
-            <button type="submit" name="action" value="approve" class="btn btn-success btn-block">
+            <input type="hidden" name="action" value="approve">
+            <button type="submit" class="btn btn-success btn-block">
               <i class="fas fa-check"></i>{% translate "Approve induction" %}
             </button>
           </form>
-          <form method="post">
+          <form method="post" class="approval-decision-form" data-action-label="{% translate 'Rejecting the assessment…' %}">
             {% csrf_token %}
+            <input type="hidden" name="action" value="reject">
             <label for="rejection-remarks">{% translate "Rejection reason" %}</label>
             <textarea id="rejection-remarks" class="form-control" name="rejection_remarks" required placeholder="{% translate 'Enter the reason for rejection' %}"></textarea>
-            <button type="submit" name="action" value="reject" class="btn btn-danger btn-block">
+            <button type="submit" class="btn btn-danger btn-block">
               <i class="fas fa-times"></i>{% translate "Reject induction" %}
             </button>
           </form>
@@ -351,4 +353,16 @@
     </section>
   </div>
 </div>
+<script>
+document.querySelectorAll('.approval-decision-form').forEach(form => {
+  form.addEventListener('submit', () => {
+    const button = form.querySelector('button[type="submit"]');
+    if (!button) return;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i>' + form.dataset.actionLabel;
+    document.querySelectorAll('.approval-decision-form button[type="submit"]').forEach(other => { other.disabled = true; });
+  });
+});
+</script>
 {% endblock %}
