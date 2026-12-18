@@ -631,7 +631,7 @@ body.sidebar-collapse .pushmenu-toggle i {
   <!-- LEFT: Sidebar Toggle + Brand -->
   <ul class="navbar-nav align-items-center">
     <li class="nav-item">
-      <a class="nav-link pushmenu-toggle" data-widget="pushmenu" href="#" role="button" id="sidebarToggle">
+      <a class="nav-link pushmenu-toggle" href="#" role="button" id="sidebarToggle" aria-expanded="true" aria-controls="mainSidebar">
         <i class="fas fa-arrow-right"></i>
       </a>
     </li>
@@ -754,57 +754,35 @@ body.sidebar-collapse .pushmenu-toggle i {
   });
 
   // ===== SIDEBAR TOGGLE =====
-  $(document).ready(function() {
-    // Toggle sidebar on click
-    $('#sidebarToggle').on('click', function(e) {
-      e.preventDefault();
-      
-      var $body = $('body');
-      
-      // Toggle sidebar class - this will trigger CSS arrow rotation
-      if ($body.hasClass('sidebar-collapse')) {
-        $body.removeClass('sidebar-collapse');
-        $body.addClass('sidebar-open');
-        $('.main-sidebar').css('transform', 'translateX(0)');
-        $('.content-wrapper, .main-header, .main-footer').css('margin-left', '270px');
-      } else {
-        $body.addClass('sidebar-collapse');
-        $body.removeClass('sidebar-open');
-        $('.main-sidebar').css('transform', 'translateX(-100%)');
-        $('.content-wrapper, .main-header, .main-footer').css('margin-left', '0');
-      }
-    });
+  function initializeSidebarToggle() {
+    var sidebarToggle = document.getElementById('sidebarToggle');
+    var sidebar = document.getElementById('mainSidebar');
+    var contentSections = document.querySelectorAll('.content-wrapper, .main-header, .main-footer');
 
-    // Initialize sidebar state
-    var $body = $('body');
-    if ($(window).width() <= 768) {
-      $body.addClass('sidebar-collapse');
-      $('.main-sidebar').css('transform', 'translateX(-100%)');
-      $('.content-wrapper, .main-header, .main-footer').css('margin-left', '0');
-    } else {
-      if (!$body.hasClass('sidebar-collapse')) {
-        $body.addClass('sidebar-open');
-        $('.main-sidebar').css('transform', 'translateX(0)');
-        $('.content-wrapper, .main-header, .main-footer').css('margin-left', '270px');
-      }
+    function setSidebarOpen(isOpen) {
+      document.body.classList.toggle('sidebar-collapse', !isOpen);
+      document.body.classList.toggle('sidebar-open', isOpen);
+      sidebar.style.transform = isOpen ? 'translateX(0)' : 'translateX(-100%)';
+      contentSections.forEach(function(section) {
+        section.style.marginLeft = isOpen && window.innerWidth > 767 ? '270px' : '0';
+      });
+      sidebarToggle.setAttribute('aria-expanded', String(isOpen));
     }
 
-    // Handle window resize
-    $(window).on('resize', function() {
-      if ($(window).width() > 768) {
-        if (!$body.hasClass('sidebar-collapse')) {
-          $('.main-sidebar').css('transform', 'translateX(0)');
-          $('.content-wrapper, .main-header, .main-footer').css('margin-left', '270px');
-        } else {
-          $('.main-sidebar').css('transform', 'translateX(-100%)');
-          $('.content-wrapper, .main-header, .main-footer').css('margin-left', '0');
-        }
-      } else {
-        if (!$body.hasClass('sidebar-open')) {
-          $('.main-sidebar').css('transform', 'translateX(-100%)');
-          $('.content-wrapper, .main-header, .main-footer').css('margin-left', '0');
-        }
-      }
+    sidebarToggle.addEventListener('click', function(event) {
+      event.preventDefault();
+      setSidebarOpen(!document.body.classList.contains('sidebar-open'));
     });
-  });
+
+    setSidebarOpen(window.innerWidth > 767);
+    window.addEventListener('resize', function() {
+      setSidebarOpen(document.body.classList.contains('sidebar-open'));
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initializeSidebarToggle);
+  } else {
+    initializeSidebarToggle();
+  }
 </script>
