@@ -1,0 +1,303 @@
+{% extends 'base/base.html' %}
+{% load i18n %}
+
+{% block title %}{% translate "Visitor & Contractor Presence" %}{% endblock %}
+{% block page_title %}{% translate "Visitor & Contractor Presence" %}{% endblock %}
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'dashboards:home' %}">{% translate "Home" %}</a></li>
+<li class="breadcrumb-item"><a href="{% url 'induction:dashboard' %}">{% translate "Induction Management" %}</a></li>
+<li class="breadcrumb-item active">{% translate "Gate Pass" %}</li>
+{% endblock %}
+
+{% block content %}
+<style>
+:root{
+  --gp-bg:#fff;--gp-border:#e3e6f0;--gp-muted:#6c757d;--gp-ink:#2c3e50;
+  --gp-primary:#4e73df;--gp-primary-dark:#2e59d9;
+  --gp-warning:#f6c23e;--gp-warning-dark:#dda20a;
+  --gp-success:#1cc88a;--gp-success-dark:#13855c;
+  --gp-info:#36b9cc;--gp-info-dark:#258391;
+  --gp-danger:#e74a3b;
+  --gp-radius:10px;--gp-shadow:0 1px 3px rgba(46,89,217,.08),0 1px 2px rgba(0,0,0,.04);
+}
+.gp-stat{height:100%;display:flex;align-items:center;gap:14px;padding:16px 18px;background:var(--gp-bg);border:1px solid var(--gp-border);border-radius:var(--gp-radius);box-shadow:var(--gp-shadow)}
+.gp-stat-icon{width:46px;height:46px;display:flex;align-items:center;justify-content:center;flex:none;border-radius:var(--gp-radius);color:#fff;font-size:18px}
+.gp-stat-icon.inside{background:linear-gradient(135deg,var(--gp-success),var(--gp-success-dark))}
+.gp-stat-icon.today{background:linear-gradient(135deg,var(--gp-primary),var(--gp-primary-dark))}
+.gp-stat-icon.wait{background:linear-gradient(135deg,var(--gp-warning),var(--gp-warning-dark))}
+.gp-stat-icon.avg{background:linear-gradient(135deg,var(--gp-info),var(--gp-info-dark))}
+.gp-stat-body b{display:block;color:var(--gp-ink);font-size:22px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+.gp-stat-body span{display:block;color:var(--gp-muted);font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;margin-top:2px}
+
+.gp-card{border:1px solid var(--gp-border);border-radius:var(--gp-radius);box-shadow:var(--gp-shadow);overflow:hidden;margin-bottom:20px}
+.gp-card .card-header{padding:14px 18px;background:#fff;border-bottom:1px solid var(--gp-border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.gp-card .card-header::after{display:none}
+.gp-card .card-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:var(--gp-ink);margin:0}
+.gp-card .card-title i{color:var(--gp-primary)}
+.gp-count{display:inline-block;min-width:24px;padding:1px 8px;border-radius:99px;background:rgba(78,115,223,.1);color:var(--gp-primary);font-size:12px;font-weight:700;text-align:center}
+.gp-btn-scan{display:inline-flex;align-items:center;gap:8px;height:40px;margin-left:auto;padding:0 18px;border:0;border-radius:8px;background:var(--gp-primary);color:#fff;font-weight:600}
+.gp-btn-scan:hover{background:var(--gp-primary-dark);color:#fff}
+
+.gp-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 14px;margin-bottom:16px;background:#f8f9fc;border:1px solid var(--gp-border);border-radius:var(--gp-radius)}
+.gp-search{position:relative;flex:1 1 240px;min-width:0}
+.gp-search i{position:absolute;top:50%;left:12px;transform:translateY(-50%);color:#adb5bd;pointer-events:none}
+.gp-search input{height:40px;padding-left:36px;border-radius:8px;border:1px solid #d1d3e2}
+.gp-toolbar select,.gp-toolbar input[type=date]{height:40px;border:1px solid #d1d3e2;border-radius:8px;padding:0 10px;background:#fff;max-width:100%}
+.gp-toolbar .btn{height:40px;border-radius:8px;display:inline-flex;align-items:center;gap:6px}
+
+.gp-table{margin-bottom:0;border-collapse:separate;border-spacing:0}
+.gp-table thead th{padding:11px 16px;background:#f8f9fc;color:var(--gp-muted);font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;border-top:0;border-bottom:1px solid var(--gp-border);white-space:nowrap}
+.gp-table tbody td{padding:13px 16px;vertical-align:middle;border-top:1px solid #eef0f6;color:var(--gp-ink);font-size:13.5px}
+.gp-table tbody tr:hover{background:#f8f9fc}
+.gp-table tbody tr:first-child td{border-top:0}
+.gp-person{font-weight:600;display:block;line-height:1.25;overflow-wrap:anywhere}
+.gp-sub{display:block;color:var(--gp-muted);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.gp-chip{display:inline-block;padding:3px 10px;border-radius:99px;background:rgba(78,115,223,.1);color:var(--gp-primary);font-size:12px;font-weight:600;white-space:nowrap}
+.gp-chip.contractor{background:rgba(246,194,62,.18);color:#9a5b00}
+.gp-time{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.gp-live{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #b5e3cb;border-radius:99px;background:#dcf5e8;color:#13855c;font-size:12px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.gp-live:before{width:6px;height:6px;content:"";background:currentColor;border-radius:50%}
+.gp-code{font-family:monospace;font-size:12px;color:var(--gp-muted)}
+.gp-manual{font-size:11px;color:#9a5b00}
+.gp-out-btn{height:32px;padding:0 12px;border:1px solid #f3c7c4;border-radius:8px;background:#fff;color:#a32620;font-size:12px;font-weight:600}
+.gp-out-btn:hover{background:#fdebea}
+.gp-empty{text-align:center;padding:40px 20px;color:var(--gp-muted)}
+.gp-empty i{display:block;margin-bottom:10px;font-size:30px;opacity:.6}
+.gp-empty h5{color:var(--gp-ink);font-weight:600;margin-bottom:4px}
+.gp-pagination .page-link{border-radius:8px;color:var(--gp-primary);min-width:34px;text-align:center}
+.gp-pagination .page-item.disabled .page-link{color:var(--gp-muted);background:#f8f9fc;border-color:var(--gp-border)}
+
+/* ---------- scanner overlay ---------- */
+.gp-overlay{position:fixed;inset:0;z-index:2000;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(20,28,50,.6)}
+.gp-overlay.open{display:flex}
+.gp-modal{width:100%;max-width:460px;max-height:94vh;overflow:auto;background:#fff;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.gp-modal-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--gp-border)}
+.gp-modal-head h5{margin:0;font-size:16px;font-weight:600;color:var(--gp-ink)}
+.gp-x{border:0;background:none;font-size:22px;line-height:1;color:var(--gp-muted);cursor:pointer}
+.gp-modal-body{padding:16px 18px}
+#gp-reader{width:100%;min-height:260px;border-radius:10px;overflow:hidden;background:#0f172a}
+.gp-hint{margin:10px 0 0;font-size:12.5px;color:var(--gp-muted);text-align:center}
+.gp-manual-row{display:flex;gap:8px;margin-top:14px}
+.gp-manual-row input{flex:1;height:40px;border:1px solid #d1d3e2;border-radius:8px;padding:0 12px;text-transform:uppercase}
+.gp-result{border-radius:12px;padding:18px;border:1px solid}
+.gp-result.in{background:#dcf5e8;border-color:#b5e3cb}
+.gp-result.out{background:#e8f0fe;border-color:#c5d6fb}
+.gp-result.err{background:#fdebea;border-color:#f3c7c4}
+.gp-result h4{margin:0 0 4px;font-size:18px;font-weight:700}
+.gp-result.in h4{color:#13855c}.gp-result.out h4{color:#2e59d9}.gp-result.err h4{color:#a32620}
+.gp-result dl{margin:12px 0 0;display:grid;grid-template-columns:110px 1fr;gap:6px 10px;font-size:13.5px}
+.gp-result dt{color:var(--gp-muted);font-weight:500}.gp-result dd{margin:0;font-weight:600;color:var(--gp-ink);overflow-wrap:anywhere}
+
+@media(max-width:767px){.gp-table{min-width:820px}.gp-stat{padding:14px}.gp-stat-icon{width:40px;height:40px;font-size:16px}.gp-stat-body b{font-size:19px}}
+</style>
+
+<form id="gp-csrf" style="display:none">{% csrf_token %}</form>
+
+<div class="row mb-3">
+  <div class="col-sm-6 col-xl-3 mb-3"><div class="gp-stat"><div class="gp-stat-icon inside"><i class="fas fa-user-check"></i></div><div class="gp-stat-body"><b>{{ inside_count }}</b><span>{% translate "Inside now" %}</span></div></div></div>
+  <div class="col-sm-6 col-xl-3 mb-3"><div class="gp-stat"><div class="gp-stat-icon today"><i class="fas fa-door-open"></i></div><div class="gp-stat-body"><b>{{ today_count }}</b><span>{% translate "Entered today" %}</span></div></div></div>
+  <div class="col-sm-6 col-xl-3 mb-3"><div class="gp-stat"><div class="gp-stat-icon wait"><i class="fas fa-hourglass-half"></i></div><div class="gp-stat-body"><b>{{ awaiting_count }}</b><span>{% translate "Approved, not arrived" %}</span></div></div></div>
+  <div class="col-sm-6 col-xl-3 mb-3"><div class="gp-stat"><div class="gp-stat-icon avg"><i class="fas fa-stopwatch"></i></div><div class="gp-stat-body"><b>{{ avg_duration }}</b><span>{% translate "Avg stay today" %}</span></div></div></div>
+</div>
+
+<!-- ============ CURRENTLY PRESENT ============ -->
+<div class="card gp-card">
+  <div class="card-header">
+    <h3 class="card-title"><i class="fas fa-user-clock"></i>{% translate "Currently in the plant" %} <span class="gp-count">{{ inside.count }}</span></h3>
+    <button type="button" class="gp-btn-scan" id="gp-open-scan"><i class="fas fa-qrcode"></i>{% translate "Scan QR" %}</button>
+  </div>
+  <div class="card-body p-0">
+    {% if inside %}
+    <div class="table-responsive">
+      <table class="table gp-table">
+        <thead><tr>
+          <th>{% translate "Participant" %}</th><th>{% translate "Category / Company" %}</th><th>{% translate "Plant" %}</th>
+          <th>{% translate "Person to meet" %}</th><th>{% translate "In time" %}</th><th>{% translate "Time inside" %}</th><th></th>
+        </tr></thead>
+        <tbody>
+        {% for gp in inside %}
+          <tr>
+            <td><span class="gp-person">{{ gp.attempt.participant_name|default:"—" }}</span><span class="gp-sub">{{ gp.attempt.participant_mobile|default:"—" }}</span></td>
+            <td><span class="gp-chip {{ gp.attempt.user_category.slug }}">{{ gp.attempt.user_category.name|default:gp.attempt.user_category.get_slug_display }}</span>
+                <span class="gp-sub">{{ gp.attempt.contractor_company|default:gp.attempt.visitor_company|default:"—" }}</span></td>
+            <td>{{ gp.attempt.plant.name }}</td>
+            <td>{{ gp.attempt.visitor_person_to_meet|default:"—" }}<span class="gp-sub">{{ gp.attempt.visitor_purpose }}</span></td>
+            <td><span class="gp-time">{{ gp.in_time|date:"d M, H:i" }}</span><span class="gp-sub gp-code">{{ gp.pass_code }}</span></td>
+            <td><span class="gp-live" data-since="{{ gp.in_time|date:'c' }}">…</span></td>
+            <td class="text-right">
+              <form method="post" action="{% url 'induction:gate_pass_checkout' gp.pk %}" onsubmit="return confirm('{% translate "Check out this person manually?" %}');">
+                {% csrf_token %}<button class="gp-out-btn" type="submit"><i class="fas fa-sign-out-alt"></i> {% translate "Check out" %}</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="gp-empty"><i class="fas fa-user-slash"></i><h5>{% translate "Nobody is inside right now" %}</h5>
+      <p class="mb-0">{% translate "People appear here as soon as their gate pass QR is scanned at entry." %}</p></div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ============ HISTORY ============ -->
+<div class="card gp-card">
+  <div class="card-header">
+    <h3 class="card-title"><i class="fas fa-history"></i>{% translate "Visit history" %} <span class="gp-count">{{ page.paginator.count }}</span></h3>
+  </div>
+  <div class="card-body">
+    <form method="get" class="gp-toolbar" role="search">
+      <div class="gp-search"><i class="fas fa-search"></i>
+        <input type="search" name="q" class="form-control" value="{{ q }}" placeholder="{% translate 'Search name, mobile, company, pass ID...' %}"></div>
+      <select name="plant" onchange="this.form.submit()">
+        <option value="">{% translate "All plants" %}</option>
+        {% for p in plants %}<option value="{{ p.id }}" {% if p.id in selected_plants %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+      </select>
+      <select name="category" onchange="this.form.submit()">
+        <option value="">{% translate "Visitors & contractors" %}</option>
+        {% for c in categories %}<option value="{{ c.id }}" {% if selected_category == c.id|stringformat:"s" %}selected{% endif %}>{{ c.name|default:c.get_slug_display }}</option>{% endfor %}
+      </select>
+      <input type="date" name="date_from" value="{{ date_from }}" title="{% translate 'From' %}">
+      <input type="date" name="date_to" value="{{ date_to }}" title="{% translate 'To' %}">
+      <button type="submit" class="btn btn-primary"><i class="fas fa-filter"></i>{% translate "Apply" %}</button>
+      {% if has_filters %}<a href="{% url 'induction:gate_pass_list' %}" class="btn btn-outline-secondary">{% translate "Clear" %}</a>{% endif %}
+    </form>
+
+    {% if page.object_list %}
+    <div class="table-responsive">
+      <table class="table gp-table">
+        <thead><tr>
+          <th>#</th><th>{% translate "Participant" %}</th><th>{% translate "Category / Company" %}</th><th>{% translate "Plant" %}</th>
+          <th>{% translate "In time" %}</th><th>{% translate "Out time" %}</th><th>{% translate "Duration" %}</th>
+        </tr></thead>
+        <tbody>
+        {% for gp in page %}
+          <tr>
+            <td class="text-muted">{{ forloop.counter0|add:page.start_index }}</td>
+            <td><span class="gp-person">{{ gp.attempt.participant_name|default:"—" }}</span><span class="gp-sub">{{ gp.attempt.participant_mobile|default:"—" }} · <span class="gp-code">{{ gp.pass_code }}</span></span></td>
+            <td><span class="gp-chip {{ gp.attempt.user_category.slug }}">{{ gp.attempt.user_category.name|default:gp.attempt.user_category.get_slug_display }}</span>
+                <span class="gp-sub">{{ gp.attempt.contractor_company|default:gp.attempt.visitor_company|default:"—" }}</span></td>
+            <td>{{ gp.attempt.plant.name }}</td>
+            <td><span class="gp-time">{{ gp.in_time|date:"d M Y, H:i" }}</span></td>
+            <td><span class="gp-time">{{ gp.out_time|date:"d M Y, H:i" }}</span>{% if gp.manual_exit %}<span class="gp-sub gp-manual">{% translate "manual check-out" %}</span>{% endif %}</td>
+            <td><b>{{ gp.duration_display }}</b></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.has_other_pages %}
+    <nav class="mt-3"><ul class="pagination pagination-sm justify-content-center mb-0 gp-pagination">
+      {% if page.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page.previous_page_number }}{% if keep_qs %}&{{ keep_qs }}{% endif %}"><i class="fas fa-chevron-left"></i></a></li>{% endif %}
+      <li class="page-item disabled"><span class="page-link">{{ page.number }} / {{ page.paginator.num_pages }}</span></li>
+      {% if page.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page.next_page_number }}{% if keep_qs %}&{{ keep_qs }}{% endif %}"><i class="fas fa-chevron-right"></i></a></li>{% endif %}
+    </ul></nav>
+    {% endif %}
+    {% else %}
+    <div class="gp-empty"><i class="fas fa-inbox"></i><h5>{% translate "No completed visits found" %}</h5>
+      <p class="mb-0">{% translate "Visits appear here after the person is scanned out." %}</p></div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ============ SCANNER ============ -->
+<div class="gp-overlay" id="gp-overlay" aria-hidden="true">
+  <div class="gp-modal" role="dialog" aria-label="{% translate 'Scan gate pass' %}">
+    <div class="gp-modal-head"><h5><i class="fas fa-qrcode"></i> {% translate "Scan gate pass" %}</h5><button type="button" class="gp-x" id="gp-close" aria-label="Close">&times;</button></div>
+    <div class="gp-modal-body">
+      <div id="gp-scan-view">
+        <div id="gp-reader"></div>
+        <p class="gp-hint" id="gp-cam-msg">{% translate "Point the camera at the QR in the visitor's email." %}</p>
+        <div class="gp-manual-row">
+          <input type="text" id="gp-manual" placeholder="GP-XXXXXXXXXX" autocomplete="off" maxlength="40">
+          <button type="button" class="btn btn-primary" id="gp-manual-go">{% translate "Submit" %}</button>
+        </div>
+      </div>
+      <div id="gp-result-view" style="display:none">
+        <div class="gp-result" id="gp-result"></div>
+        <button type="button" class="btn btn-primary btn-block mt-3" id="gp-next"><i class="fas fa-qrcode"></i> {% translate "Scan next" %}</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+(function(){
+  var SCAN_URL = "{% url 'induction:gate_pass_scan' %}";
+  var csrf = document.querySelector('#gp-csrf [name=csrfmiddlewaretoken]').value;
+  var overlay = document.getElementById('gp-overlay');
+  var scanView = document.getElementById('gp-scan-view'), resView = document.getElementById('gp-result-view');
+  var result = document.getElementById('gp-result'), camMsg = document.getElementById('gp-cam-msg');
+  var manual = document.getElementById('gp-manual');
+  var scanner = null, busy = false, changed = false;
+
+  /* ---- live "time inside" counters ---- */
+  function tick(){
+    document.querySelectorAll('.gp-live').forEach(function(el){
+      var s = new Date(el.dataset.since); if (isNaN(s)) return;
+      var m = Math.max(0, Math.floor((Date.now() - s) / 60000)), h = Math.floor(m / 60);
+      el.textContent = h ? h + 'h ' + String(m % 60).padStart(2,'0') + 'm' : m + 'm';
+    });
+  }
+  tick(); setInterval(tick, 30000);
+
+  /* ---- camera ---- */
+  function startCam(){
+    if (typeof Html5Qrcode === 'undefined'){ camMsg.textContent = 'Scanner library could not load. Use the box below to type the pass ID.'; return; }
+    if (!scanner) scanner = new Html5Qrcode('gp-reader');
+    busy = false;
+    scanner.start({facingMode:'environment'}, {fps:10, qrbox:{width:230,height:230}},
+      function(text){ submit(text); }, function(){})
+      .catch(function(){ camMsg.textContent = 'Camera not available. Allow camera access (HTTPS is required) or type the pass ID below.'; });
+  }
+  function stopCam(){
+    if (scanner && scanner.isScanning) return scanner.stop().catch(function(){});
+    return Promise.resolve();
+  }
+
+  function show(ok, data){
+    var c = data.card, cls = !ok ? 'err' : (c.action === 'IN' ? 'in' : 'out');
+    var title = !ok ? data.error : (c.action === 'IN' ? 'Entry recorded' : 'Exit recorded');
+    var rows = '';
+    if (c){
+      var add = function(k, v){ if (v) rows += '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>'; };
+      add('Name', c.name); add('Category', c.category); add('Company', c.company); add('Plant', c.plant);
+      add('Person to meet', c.person_to_meet); add('Pass ID', c.pass_code);
+      add('In time', c.in_time); add('Out time', c.out_time);
+      if (c.out_time) add('Duration', c.duration);
+    }
+    result.className = 'gp-result ' + cls;
+    result.innerHTML = '<h4>' + esc(title) + '</h4>' + (rows ? '<dl>' + rows + '</dl>' : '');
+    scanView.style.display = 'none'; resView.style.display = '';
+  }
+  function esc(s){ return String(s).replace(/[&<>"']/g, function(ch){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]; }); }
+
+  function submit(code){
+    if (busy) return; busy = true;
+    stopCam();
+    fetch(SCAN_URL, {method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':csrf,'X-Requested-With':'XMLHttpRequest'},
+                     body: JSON.stringify({code: code})})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+      .then(function(x){ if (x.ok) changed = true; show(x.ok, x.d); })
+      .catch(function(){ show(false, {error:'Network error. Please try again.'}); });
+  }
+
+  function openScan(){
+    overlay.classList.add('open'); scanView.style.display = ''; resView.style.display = 'none';
+    camMsg.textContent = "Point the camera at the QR in the visitor's email."; manual.value = '';
+    startCam(); setTimeout(function(){ manual.focus(); }, 300);
+  }
+  function closeScan(){ stopCam().then(function(){ overlay.classList.remove('open'); if (changed) location.reload(); }); }
+
+  document.getElementById('gp-open-scan').addEventListener('click', openScan);
+  document.getElementById('gp-close').addEventListener('click', closeScan);
+  document.getElementById('gp-next').addEventListener('click', openScan);
+  document.getElementById('gp-manual-go').addEventListener('click', function(){ if (manual.value.trim()) submit(manual.value); });
+  manual.addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); if (manual.value.trim()) submit(manual.value); } });
+  overlay.addEventListener('click', function(e){ if (e.target === overlay) closeScan(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && overlay.classList.contains('open')) closeScan(); });
+})();
+</script>
+{% endblock %}

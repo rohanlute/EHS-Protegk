@@ -47,4 +47,7 @@ urlpatterns = [
     path('portal/<str:token>/employee-lookup/', views.portal_employee_lookup, name='portal_employee_lookup'),
     path('portal/<str:token>/users/', views.PortalUsersView.as_view(), name='portal_users'),
     path('portal/<str:token>/email-otp/', views.PortalEmailOTPView.as_view(), name='portal_email_otp'),
+    path('gate-pass/', views.GatePassListView.as_view(), name='gate_pass_list'),
+    path('gate-pass/scan/', views.GatePassScanView.as_view(), name='gate_pass_scan'),
+    path('gate-pass/<int:pk>/checkout/', views.GatePassCheckoutView.as_view(), name='gate_pass_checkout'),
 ]

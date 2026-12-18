@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 
 # Create your models here.
 import os
@@ -488,3 +489,73 @@ class InductionAttemptAnswer(models.Model):
 
     def __str__(self):
         return f"{self.attempt_id} - {self.question.code} - {'correct' if self.is_correct else 'wrong'}"
+
+_PASS_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # no 0/O/1/I -> easy to read & type
+
+
+def generate_pass_code():
+    return 'GP-' + ''.join(secrets.choice(_PASS_ALPHABET) for _ in range(10))
+
+
+class VisitorGatePass(models.Model):
+    """
+    One gate pass per APPROVED visitor / contractor induction.
+    The code is emailed as a QR; security scans it at the gate:
+        1st scan -> in_time  (status INSIDE)
+        2nd scan -> out_time (status EXITED)
+    """
+    class Status(models.TextChoices):
+        ISSUED = 'ISSUED', 'Awaiting arrival'
+        INSIDE = 'INSIDE', 'Inside plant'
+        EXITED = 'EXITED', 'Exited'
+
+    attempt = models.OneToOneField(InductionAttempt, on_delete=models.CASCADE, related_name='gate_pass')
+    pass_code = models.CharField(max_length=20, unique=True, default=generate_pass_code, editable=False)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ISSUED, db_index=True)
+
+    issued_at = models.DateTimeField(auto_now_add=True)
+    email_sent_at = models.DateTimeField(null=True, blank=True)
+
+    in_time = models.DateTimeField(null=True, blank=True, db_index=True)
+    out_time = models.DateTimeField(null=True, blank=True)
+    checked_in_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                      null=True, blank=True, related_name='+')
+    checked_out_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                       null=True, blank=True, related_name='+')
+    manual_exit = models.BooleanField(default=False, help_text="Checked out by hand, not by scanning.")
+
+    class Meta:
+        ordering = ['-issued_at']
+        verbose_name = 'Visitor Gate Pass'
+        verbose_name_plural = 'Visitor Gate Passes'
+
+    def check_in(self, user=None):
+        self.in_time = timezone.now()
+        self.status = self.Status.INSIDE
+        self.checked_in_by = user
+        self.save(update_fields=['in_time', 'status', 'checked_in_by'])
+
+    def check_out(self, user=None, manual=False):
+        self.out_time = timezone.now()
+        self.status = self.Status.EXITED
+        self.checked_out_by = user
+        self.manual_exit = manual
+        self.save(update_fields=['out_time', 'status', 'checked_out_by', 'manual_exit'])
+
+    @property
+    def duration(self):
+        if self.in_time and self.out_time:
+            return self.out_time - self.in_time
+        return None
+
+    @property
+    def duration_display(self):
+        d = self.duration
+        if d is None:
+            return '—'
+        mins = int(d.total_seconds() // 60)
+        h, m = divmod(mins, 60)
+        return f"{h}h {m:02d}m" if h else f"{m}m"
+
+    def __str__(self):
+        return f"{self.pass_code} - {self.attempt.participant_name} ({self.status})"

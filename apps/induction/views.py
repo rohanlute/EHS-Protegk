@@ -1,6 +1,4 @@
 from django.shortcuts import render
-
-# Create your views here.
 import base64
 import io
 import json
@@ -13,7 +11,6 @@ import tempfile
 import zipfile
 from datetime import timedelta
 from urllib.parse import urlencode
-
 import qrcode
 from django.conf import settings
 from django.contrib import messages
@@ -27,7 +24,7 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import get_template
 from django.urls import reverse, reverse_lazy
-from django.utils import timezone
+from django.utils import timezone as django_timezone
 from django.utils.dateparse import parse_date
 from django.utils.decorators import method_decorator
 from django.utils.text import slugify
@@ -41,19 +38,13 @@ from html2image import Html2Image
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-
 from apps.organizations.models import Plant
-from .forms import (
-    PARTICIPANT_FIELDS, InductionStartForm, InductionVideoForm, QRDownloadForm,
-    QuestionForm, QuestionFormSet, QuestionnaireForm,
-)
+from .forms import *
 from .languages import portal_languages
-from .models import (
-    InductionAttempt, InductionAttemptAnswer, InductionQuestion,
-    InductionQuestionOption, InductionVideo, Language, PlantQRCode,
-    Questionnaire, QuestionnaireQuestion, UserCategory,
-)
-
+from .models import *
+import re
+from datetime import timedelta
+from django.core.paginator import Paginator
 _log = logging.getLogger(__name__)
 
 
@@ -110,6 +101,41 @@ def _plant_questionnaire(plant):
             .filter(plant_links__plant=plant, is_active=True)
             .prefetch_related('items').first())
 
+CODE_RE = re.compile(r'GP-[A-Z0-9]{10}')
+
+
+def _user_plant_ids(user):
+    """None = unrestricted (superuser, or user with no plant set)."""
+    if user.is_superuser:
+        return None
+    ids = set()
+    if getattr(user, 'plant_id', None):
+        ids.add(user.plant_id)
+    ap = getattr(user, 'assigned_plants', None)
+    if ap is not None:
+        try:
+            ids.update(ap.values_list('id', flat=True))
+        except Exception:
+            pass
+    return ids or None
+
+
+def _card(gp, action=None):
+    a = gp.attempt
+    local = lambda d: django_timezone.localtime(d).strftime('%d %b %Y, %H:%M') if d else ''
+    return {
+        'action': action,
+        'pass_code': gp.pass_code,
+        'name': a.participant_name or '—',
+        'category': a.user_category.name or a.user_category.slug,
+        'company': a.contractor_company or a.visitor_company or '',
+        'plant': a.plant.name,
+        'person_to_meet': a.visitor_person_to_meet or '',
+        'purpose': a.visitor_purpose or '',
+        'in_time': local(gp.in_time),
+        'out_time': local(gp.out_time),
+        'duration': gp.duration_display,
+    }
 
 # =====================================================================
 # Mixins
@@ -195,9 +221,9 @@ class DashboardView(InductionLoginMixin, TemplateView):
 
     def _window(self, key):
         """(start, previous_start, previous_end) for the chosen range."""
-        now = timezone.now()
+        now = django_timezone.now()
         if key == 'today':
-            start = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+            start = django_timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
             return start, start - timedelta(days=1), start
         if key in ('7d', '30d'):
             days = 7 if key == '7d' else 30
@@ -245,7 +271,7 @@ class DashboardView(InductionLoginMixin, TemplateView):
         if sel_ids:
             open_qs = open_qs.filter(plant_id__in=sel_ids)
         if started:
-            open_qs = open_qs.filter(**{f'{started}__gte': timezone.now() - timedelta(hours=24)})
+            open_qs = open_qs.filter(**{f'{started}__gte': django_timezone.now() - timedelta(hours=24)})
         in_progress = open_qs.count()
 
         # ---------- plant readiness board ----------
@@ -298,7 +324,7 @@ class DashboardView(InductionLoginMixin, TemplateView):
                      for r in cur.values('language__name').annotate(n=Count('id')).order_by('-n')[:8]]
 
         # ---------- 14-day activity strip ----------
-        today = timezone.localdate()
+        today = django_timezone.localdate()
         first = today - timedelta(days=13)
         per_day = {r['day']: r['n'] for r in submitted.filter(submitted_at__date__gte=first)
                    .annotate(day=TruncDate('submitted_at')).values('day').annotate(n=Count('id'))}
@@ -422,7 +448,7 @@ class DashboardView(InductionLoginMixin, TemplateView):
         ctx.update({
             'range': key, 'ranges': self.RANGES, 'range_label': label,
             'all_plants': all_plants, 'sel_ids': sorted(sel_ids),
-            'plant_qs': ''.join(f'&plant={i}' for i in sorted(sel_ids)), 'now': timezone.localtime(),
+            'plant_qs': ''.join(f'&plant={i}' for i in sorted(sel_ids)), 'now': django_timezone.localtime(),
             'kpi': {
                 'completed': c['n'], 'completed_delta': _pct_change(c['n'], p['n']),
                 'rate': c['rate'], 'rate_delta': (c['rate'] - p['rate']) if p['n'] else None,
@@ -906,7 +932,7 @@ def _build_poster_png(request, plant):
         with open(os.path.join(tmp, 'poster.png'), 'rb') as f:
             png = f.read()
 
-    qr_record.last_downloaded_at = timezone.now()
+    qr_record.last_downloaded_at = django_timezone.now()
     qr_record.save(update_fields=['last_downloaded_at'])
     return png
 
@@ -946,7 +972,7 @@ class QRImageView(InductionLoginMixin, View):
 
         response = HttpResponse(buf.getvalue(), content_type='image/png')
         if request.GET.get('download'):
-            qr.last_downloaded_at = timezone.now()
+            qr.last_downloaded_at = django_timezone.now()
             qr.save(update_fields=['last_downloaded_at'])
             filename = f"QR-{slugify(plant.name)}.png"
             response['Content-Disposition'] = f'attachment; filename="{filename}"'
@@ -1222,7 +1248,7 @@ class ScorecardExportView(InductionLoginMixin, ScorecardRowsMixin, View):
                 f"{r['score']}%" if r['score'] is not None else '',
                 'Passed' if r['result'] == 'PASS' else 'Failed',
                 r['attempt_no'],
-                timezone.localtime(last).strftime('%d %b %Y %H:%M') if last else '',
+                django_timezone.localtime(last).strftime('%d %b %Y %H:%M') if last else '',
             ])
 
         for i, width in enumerate([22, 15, 15, 15, 22, 16, 16, 22, 10, 10, 10, 20], start=1):
@@ -1653,7 +1679,7 @@ class PortalEmailOTPView(PortalTokenMixin, View):
         action = data.get('action')
         if action == 'verify':
             saved = request.session.get(f'induction_otp_{token}') or {}
-            valid = saved.get('email') == email and saved.get('code') == str(data.get('otp', '')).strip() and saved.get('expires', 0) >= timezone.now().timestamp()
+            valid = saved.get('email') == email and saved.get('code') == str(data.get('otp', '')).strip() and saved.get('expires', 0) >= django_timezone.now().timestamp()
             if valid:
                 request.session[f'induction_verified_email_{token}'] = email
                 return JsonResponse({'ok': True})
@@ -1675,7 +1701,7 @@ class PortalEmailOTPView(PortalTokenMixin, View):
         )
         if not sent:
             return JsonResponse({'ok': False, 'error': 'Could not send verification email. Please try again.'}, status=503)
-        request.session[f'induction_otp_{token}'] = {'email': email, 'code': code, 'expires': timezone.now().timestamp() + 600}
+        request.session[f'induction_otp_{token}'] = {'email': email, 'code': code, 'expires': django_timezone.now().timestamp() + 600}
         request.session.pop(f'induction_verified_email_{token}', None)
         return JsonResponse({'ok': True, 'message': 'Verification code sent.'})
 
@@ -1875,7 +1901,7 @@ class InductionApprovalDetailView(LoginRequiredMixin, View):
         elif action == 'approve':
             attempt.approval_status = 'APPROVED'
             attempt.approved_by = request.user
-            attempt.approved_at = timezone.now()
+            attempt.approved_at = django_timezone.now()
             attempt.rejection_remarks = ''
         else:
             messages.error(request, 'Choose approve or reject.')
@@ -1965,3 +1991,127 @@ def debug_portal_videos(request, token):
         ],
         'portal_languages': list(portal_languages().values('id', 'code', 'name')),
     })
+
+class GatePassListView(InductionLoginMixin, TemplateView):
+    template_name = 'induction/gate_pass_list.html'
+    PER_PAGE = 10
+
+    def _filtered(self):
+        g = self.request.GET
+        qs = (VisitorGatePass.objects
+              .select_related('attempt__plant', 'attempt__user_category', 'attempt__person_to_meet_user'))
+        plant_ids = [int(i) for i in g.getlist('plant') if i.isdigit()]
+        cat = g.get('category', '')
+        q = g.get('q', '').strip()
+        if plant_ids:
+            qs = qs.filter(attempt__plant_id__in=plant_ids)
+        if cat.isdigit():
+            qs = qs.filter(attempt__user_category_id=cat)
+        if q:
+            qs = qs.filter(
+                Q(attempt__participant_name__icontains=q) | Q(attempt__participant_mobile__icontains=q)
+                | Q(attempt__visitor_company__icontains=q) | Q(attempt__contractor_company__icontains=q)
+                | Q(attempt__contractor_id__icontains=q) | Q(attempt__visitor_person_to_meet__icontains=q)
+                | Q(pass_code__icontains=q))
+        self.plant_ids, self.cat, self.q = plant_ids, cat, q
+        return qs
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        g = self.request.GET
+        base = self._filtered()
+
+        inside = base.filter(status='INSIDE').order_by('-in_time')
+
+        history = base.filter(status='EXITED').order_by('-out_time')
+        d_from, d_to = parse_date(g.get('date_from') or ''), parse_date(g.get('date_to') or '')
+        if d_from:
+            history = history.filter(in_time__date__gte=d_from)
+        if d_to:
+            history = history.filter(in_time__date__lte=d_to)
+
+        page = Paginator(history, self.PER_PAGE).get_page(g.get('page'))
+
+        # ---- stat tiles (always whole picture, ignore filters) ----
+        all_p = VisitorGatePass.objects
+        today = django_timezone.localdate()
+        done_today = [p.duration for p in all_p.filter(status='EXITED', in_time__date=today)
+                      if p.duration]
+        avg = sum(done_today, timedelta()) / len(done_today) if done_today else None
+        avg_min = int(avg.total_seconds() // 60) if avg else 0
+
+        keep = [(k, v) for k in ('q', 'category', 'date_from', 'date_to') if (v := g.get(k))]
+        keep += [('plant', i) for i in self.plant_ids]
+
+        ctx.update(
+            inside=inside, page=page,
+            inside_count=all_p.filter(status='INSIDE').count(),
+            today_count=all_p.filter(in_time__date=today).count(),
+            awaiting_count=all_p.filter(status='ISSUED').count(),
+            avg_duration=f"{avg_min // 60}h {avg_min % 60:02d}m" if avg_min >= 60 else f"{avg_min}m",
+            plants=Plant.objects.all().order_by('name'),
+            categories=UserCategory.objects.filter(is_active=True, slug__in=['visitor', 'contractor']),
+            selected_plants=self.plant_ids, selected_category=self.cat, q=self.q,
+            date_from=g.get('date_from', ''), date_to=g.get('date_to', ''),
+            keep_qs=urlencode(keep),
+            has_filters=bool(keep),
+        )
+        return ctx
+
+
+class GatePassScanView(InductionLoginMixin, View):
+    """
+    POST {code}.  First scan = IN, second scan = OUT, third = rejected.
+    Camera scanner, USB QR scanner and manual typing all hit this one endpoint.
+    """
+    http_method_names = ['post']
+
+    def post(self, request):
+        raw = str(_payload(request).get('code', '')).strip().upper()
+        m = CODE_RE.search(raw)
+        if not m:
+            return JsonResponse({'ok': False, 'error': 'This is not a valid gate pass QR.'}, status=400)
+        code = m.group(0)
+
+        with transaction.atomic():
+            gp = VisitorGatePass.objects.select_for_update().filter(pass_code=code).first()
+            if not gp:
+                return JsonResponse({'ok': False, 'error': 'Gate pass not found.'}, status=404)
+
+            allowed = _user_plant_ids(request.user)
+            if allowed is not None and gp.attempt.plant_id not in allowed:
+                return JsonResponse({'ok': False,
+                                     'error': f'This pass belongs to {gp.attempt.plant.name}, not your plant.'},
+                                    status=403)
+
+            if gp.status == VisitorGatePass.Status.ISSUED:
+                gp.check_in(request.user)
+                action = 'IN'
+            elif gp.status == VisitorGatePass.Status.INSIDE:
+                gp.check_out(request.user)
+                action = 'OUT'
+            else:
+                data = _card(gp)
+                return JsonResponse({'ok': False, 'card': data,
+                                     'error': 'This pass was already used and the visitor has exited.'},
+                                    status=409)
+
+        return JsonResponse({'ok': True, 'card': _card(gp, action),
+                             'message': 'Entry recorded.' if action == 'IN' else 'Exit recorded.'})
+
+
+class GatePassCheckoutView(InductionLoginMixin, View):
+    """Security can check someone out by hand if they lost the QR / forgot to scan."""
+    http_method_names = ['post']
+
+    def post(self, request, pk):
+        gp = get_object_or_404(VisitorGatePass.objects.select_related('attempt__plant'), pk=pk)
+        allowed = _user_plant_ids(request.user)
+        if allowed is not None and gp.attempt.plant_id not in allowed:
+            messages.error(request, 'You cannot check out a person from another plant.')
+        elif gp.status != VisitorGatePass.Status.INSIDE:
+            messages.warning(request, 'This person is not currently inside.')
+        else:
+            gp.check_out(request.user, manual=True)
+            messages.success(request, f'{gp.attempt.participant_name} was checked out.')
+        return redirect('induction:gate_pass_list')
