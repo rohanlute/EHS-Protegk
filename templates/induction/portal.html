@@ -687,12 +687,28 @@ const views = {
     <div class="row"><span>Score</span><b>${num(r.obtained_marks)} / ${num(r.total_marks)}</b></div>
     <div class="row"><span>Pass mark</span><b>${num(r.passing_percentage)}%</b></div>
     <div class="row"><span>Result</span><b class="${pass ? 'g' : 'r'}">${pass ? 'PASS' : 'FAIL'}</b></div>
-    ${r.approval_status === 'PENDING' ? `<p class="muted" style="margin-top:14px">Your induction has been sent to the person you selected for approval.</p>` : ''}
+    ${r.approval_status === 'PENDING' ? `<p class="muted" style="margin-top:14px">Your assessment has been submitted and is waiting for approval. If approved, you will receive an email with your gate pass.</p>` : ''}
     ${pass ? `<div class="nav"><button class="btn" data-a="exit">Exit</button></div>`
       : `<div class="nav"><button class="btn" data-a="retakeVideo">Rewatch Video</button><button class="btn gh" data-a="retake">Retake Assessment</button></div>`}</section>`;
   },
 
-  exit: () => `<section class="card hero">
+  exit: () => {
+    const r = S.result || {};
+    if (r.approval_status === 'PENDING') return `<section class="card hero">
+    <div class="hero-top">
+      <div class="hero-logo">${SHIELD}</div>
+      <div class="hero-kicker">Assessment Submitted</div>
+      <h1 class="hero-title">Waiting for Approval</h1>
+      <p class="hero-sub">Your assessment has been submitted.</p>
+      <div class="hero-chip"><i></i><span class="notranslate" translate="no">${esc(CFG.plant)}</span></div>
+    </div>
+    <div class="hero-body">
+      <h2>Your submission is under review</h2>
+      <p>Your assessment is waiting for approval. If approved, you will receive an email with your gate pass.</p>
+      <div class="hero-foot">Please wait for confirmation</div>
+    </div></section>`;
+
+    return `<section class="card hero">
     <div class="hero-top">
       <div class="hero-logo">${SHIELD}</div>
       <div class="hero-kicker">Induction Complete</div>
@@ -709,7 +725,8 @@ const views = {
         <div><span>📣</span>Report hazards</div>
       </div>
       <div class="hero-foot">Safety First · Always</div>
-    </div></section>`
+    </div></section>`;
+  }
 };
 
 /* ---------- language sheet ------------------------------------------- */
@@ -750,7 +767,7 @@ function render() {
     ${banner && !confirmOpen ? `<div class="warn m">${esc(banner)}</div>` : ''}
     ${noMT ? `<div class="warn m">Automatic translation is not available for this language yet. Text is shown in English.</div>` : ''}
     <div class="${enter ? 'enter' : ''}">${body}</div>
-    <div class="foot notranslate" translate="no">EHS Induction · Everest Industries</div>
+    <div class="foot notranslate" translate="no">EHS Induction · Protegk IT </div>
     ${langOpen ? langSheet() : ''}
     ${confirmOpen ? `<div class="ov"><div class="dlg"><h1>Submit your answers?</h1><p class="muted">${busy ? `<span class="otp-send-content"><span class="otp-spinner" aria-hidden="true"></span>Submitting attempt...</span>` : 'You cannot change your answers after submitting.'}</p>
       ${!busy && banner ? `<div class="warn" role="alert">${esc(banner)}</div>` : ''}
@@ -1038,7 +1055,8 @@ const actions = {
   },
   /* FIX: never re-assign S; mutate it so a `const S` build can't throw */
   exit: () => {
-    Object.assign(S, INIT, { lang: S.lang, step: 'exit' });
+    const result = S.result;
+    Object.assign(S, INIT, { lang: S.lang, step: 'exit', result });
     errors = {};
     go('exit');
   }
