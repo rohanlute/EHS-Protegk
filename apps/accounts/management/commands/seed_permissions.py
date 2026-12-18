@@ -322,6 +322,18 @@ class Command(BaseCommand):
             'BENCHMARKING', 'VIEW', 11),
             ('EXPORT_BENCHMARK_REPORT', 'Export benchmark report', 'Can export benchmark reports',
             'BENCHMARKING', 'EXPORT', 12),
+
+
+            # ==========================================================
+            # INDUCTION MANAGEMENT
+            # ==========================================================
+            ('ACCESS_INDUCTION', 'Access Induction','Can access induction dashboard and scorecard','INDUCTION', 'MODULE_ACCESS', 1),
+            ('ACCESS_INDUCTION_QUE', 'Access Induction Questions','Can access and manage induction questions','INDUCTION', 'MODULE_ACCESS', 2),
+            ('ACCESS_INDUCTION_VIDEO', 'Access Induction Videos','Can access and manage induction videos','INDUCTION', 'MODULE_ACCESS', 3),
+            ('VIEW_ASSIGN_QUE', 'View Assigned Questions','Can view assigned induction questions','INDUCTION', 'VIEW', 4),
+            ('ADD/EDIT_ASSIGN_QUE', 'Add/Edit Assigned Questions','Can assign and edit question assignments','INDUCTION', 'CREATE', 5),
+            ('APPROVE_INDUCTION', 'Approve/Reject Induction','Can approve or reject induction requests','INDUCTION', 'APPROVE', 7),
+            ('MANAGE_GATE_PASS', 'Manage Gate Pass','Can manage gate pass check-in and check-out','INDUCTION', 'UPDATE', 8),
         ]
 
         created = 0
