@@ -1,0 +1,642 @@
+{% extends 'base/base.html' %}
+
+{% block title %}{{ permit_type.name }} | Permit Type{% endblock %}
+
+{% block extra_css %}
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+  .pt-page {
+    --pt-teal: #0d9488;
+    --pt-teal-dark: #0f766e;
+    --pt-teal-light: rgba(13, 148, 136, 0.08);
+    --pt-teal-medium: rgba(13, 148, 136, 0.15);
+    --pt-ink: #0f172a;
+    --pt-secondary: #334155;
+    --pt-muted: #64748b;
+    --pt-line: #e2e8f0;
+    --pt-bg: #f1f5f9;
+    --pt-card: #ffffff;
+    --pt-green: #22c55e;
+    --pt-green-light: rgba(34, 197, 94, 0.10);
+    --pt-red: #dc2626;
+    --pt-red-light: rgba(220, 38, 38, 0.08);
+    --pt-amber: #d97706;
+    --pt-amber-light: rgba(217, 119, 6, 0.08);
+    --pt-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    --pt-shadow-hover: 0 4px 20px rgba(13, 148, 136, 0.10);
+    --pt-radius: 14px;
+    --pt-radius-sm: 8px;
+    color: var(--pt-ink);
+    font-family: 'Inter', sans-serif;
+  }
+
+  .pt-page .content-wrapper { background: var(--pt-bg) !important; }
+
+  /* ===== BREADCRUMB ===== */
+  .pt-page .breadcrumb {
+    background: transparent;
+    padding: 0.4rem 0;
+    margin: 0 0 4px;
+    font-weight: 500;
+  }
+  .pt-page .breadcrumb-item a {
+    color: var(--pt-teal);
+    text-decoration: none;
+  }
+  .pt-page .breadcrumb-item a:hover {
+    color: var(--pt-teal-dark);
+    text-decoration: underline;
+  }
+  .pt-page .breadcrumb-item.active { color: var(--pt-muted); }
+
+  /* ===== PAGE HEADER ===== */
+  .pt-page .pt-header {
+    background: var(--pt-card);
+    border: 1px solid var(--pt-line);
+    border-radius: var(--pt-radius);
+    box-shadow: var(--pt-shadow);
+    padding: 22px 24px;
+    margin-bottom: 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .pt-page .pt-header-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .pt-page .pt-header-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    background: var(--pt-teal-light);
+    color: var(--pt-teal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+  }
+
+  .pt-page .pt-header h1 {
+    font-size: 1.35rem;
+    font-weight: 700;
+    margin: 0 0 4px;
+    color: var(--pt-ink);
+    line-height: 1.2;
+  }
+
+  .pt-page .pt-subtitle {
+    margin: 0;
+    color: var(--pt-muted);
+    font-size: 0.88rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .pt-page .pt-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  /* ===== BUTTONS ===== */
+  .pt-page .pt-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--pt-radius-sm);
+    font-weight: 600;
+    font-size: 13px;
+    padding: 9px 14px;
+    transition: all 0.2s ease;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+    line-height: 1;
+  }
+  .pt-page .pt-btn i { font-size: 12px; }
+
+  .pt-page .pt-btn-primary {
+    background: var(--pt-teal);
+    border: 1px solid var(--pt-teal);
+    color: #fff;
+  }
+  .pt-page .pt-btn-primary:hover {
+    background: var(--pt-teal-dark);
+    border-color: var(--pt-teal-dark);
+    color: #fff;
+    text-decoration: none;
+    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25);
+  }
+
+  .pt-page .pt-btn-light {
+    background: #fff;
+    border: 1px solid var(--pt-line);
+    color: var(--pt-secondary);
+  }
+  .pt-page .pt-btn-light:hover {
+    background: var(--pt-teal-light);
+    border-color: var(--pt-teal);
+    color: var(--pt-teal-dark);
+    text-decoration: none;
+  }
+
+  .pt-page .pt-btn-sm {
+    padding: 7px 11px;
+    font-size: 12px;
+  }
+
+  /* ===== STATS ===== */
+  .pt-page .pt-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .pt-page .pt-stat {
+    background: var(--pt-card);
+    border: 1px solid var(--pt-line);
+    border-radius: var(--pt-radius);
+    box-shadow: var(--pt-shadow);
+    padding: 16px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    transition: all 0.25s ease;
+  }
+  .pt-page .pt-stat:hover {
+    box-shadow: var(--pt-shadow-hover);
+    transform: translateY(-2px);
+  }
+
+  .pt-page .pt-stat-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    flex-shrink: 0;
+  }
+  .pt-page .pt-stat-icon.teal { background: var(--pt-teal-light); color: var(--pt-teal); }
+  .pt-page .pt-stat-icon.green { background: var(--pt-green-light); color: var(--pt-green); }
+  .pt-page .pt-stat-icon.amber { background: var(--pt-amber-light); color: var(--pt-amber); }
+
+  .pt-page .pt-stat-body { min-width: 0; flex: 1; }
+
+  .pt-page .pt-stat-label {
+    color: var(--pt-muted);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .pt-page .pt-stat-value {
+    font-size: 1.45rem;
+    font-weight: 800;
+    color: var(--pt-ink);
+    line-height: 1.1;
+  }
+
+  /* ===== CARDS ===== */
+  .pt-page .pt-card {
+    background: var(--pt-card);
+    border: 1px solid var(--pt-line);
+    border-radius: var(--pt-radius);
+    box-shadow: var(--pt-shadow);
+    overflow: hidden;
+    margin-bottom: 20px;
+    width: 100%;
+  }
+
+  .pt-page .pt-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--pt-line);
+    flex-wrap: wrap;
+  }
+
+  .pt-page .pt-card-head h2,
+  .pt-page .pt-card-head h3 {
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin: 0;
+    color: var(--pt-ink);
+  }
+
+  .pt-page .pt-card-head .pt-muted {
+    font-size: 0.85rem;
+    margin-top: 3px;
+  }
+
+  .pt-page .pt-card-body {
+    padding: 18px 22px;
+    color: var(--pt-secondary);
+    font-size: 0.92rem;
+    line-height: 1.6;
+  }
+
+  /* ===== BADGES ===== */
+  .pt-page .pt-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 999px;
+    padding: 4px 11px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+    letter-spacing: 0.2px;
+  }
+  .pt-page .pt-active   { color: #047857; background: #d1fae5; }
+  .pt-page .pt-inactive { color: #64748b; background: #f1f5f9; }
+  .pt-page .pt-code {
+    background: var(--pt-teal-light);
+    color: var(--pt-teal-dark);
+    border: 1px solid rgba(13, 148, 136, 0.25);
+    border-radius: 6px;
+    padding: 2px 9px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+  }
+
+  /* ===== SECTION LIST ===== */
+  .pt-page .pt-section {
+    border-top: 1px solid var(--pt-line);
+    padding: 18px 22px;
+    transition: background 0.2s ease;
+  }
+  .pt-page .pt-section:first-child { border-top: 0; }
+  .pt-page .pt-section:hover { background: #fafbfc; }
+
+  .pt-page .pt-section-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+
+  .pt-page .pt-section-info { min-width: 0; flex: 1; }
+
+  .pt-page .pt-section h3 {
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 0 0 4px;
+    color: var(--pt-ink);
+  }
+
+  .pt-page .pt-section-desc {
+    color: var(--pt-muted);
+    font-size: 0.86rem;
+    line-height: 1.5;
+    margin-bottom: 8px;
+  }
+
+  .pt-page .pt-section-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    color: var(--pt-muted);
+    font-size: 0.8rem;
+  }
+
+  .pt-page .pt-section-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  /* ===== QUESTIONS ===== */
+  .pt-page .pt-question-list {
+    list-style: none;
+    margin: 14px 0 0;
+    padding: 0;
+  }
+
+  .pt-page .pt-question {
+    padding: 12px 0;
+    border-top: 1px dashed var(--pt-line);
+  }
+  .pt-page .pt-question:first-child { border-top: 0; }
+
+  .pt-page .pt-question-title {
+    font-weight: 600;
+    color: var(--pt-ink);
+    font-size: 0.92rem;
+    line-height: 1.45;
+  }
+
+  .pt-page .pt-question-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 6px;
+    color: var(--pt-muted);
+    font-size: 0.8rem;
+  }
+
+  .pt-page .pt-tag {
+    background: var(--pt-bg);
+    border: 1px solid var(--pt-line);
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--pt-secondary);
+  }
+
+  .pt-page .pt-help {
+    color: var(--pt-muted);
+    font-size: 0.82rem;
+    margin-top: 4px;
+    font-style: italic;
+  }
+
+  .pt-page .pt-no-questions {
+    color: var(--pt-muted);
+    font-size: 0.85rem;
+    margin-top: 14px;
+    padding: 10px 14px;
+    background: #fafbfc;
+    border: 1px dashed var(--pt-line);
+    border-radius: var(--pt-radius-sm);
+    text-align: center;
+  }
+
+  /* ===== EMPTY STATE ===== */
+  .pt-page .pt-empty {
+    padding: 48px 24px;
+    text-align: center;
+    color: var(--pt-muted);
+  }
+  .pt-page .pt-empty i {
+    color: var(--pt-teal-light);
+    display: block;
+    margin-bottom: 14px;
+  }
+  .pt-page .pt-empty-title {
+    font-weight: 700;
+    color: var(--pt-ink);
+    font-size: 1rem;
+    margin-bottom: 6px;
+  }
+  .pt-page .pt-empty p {
+    font-size: 0.88rem;
+    margin-bottom: 16px;
+  }
+
+  .pt-page .pt-muted { color: var(--pt-muted); }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 992px) {
+    .pt-page .pt-stats {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+
+  @media (max-width: 768px) {
+    .pt-page .pt-header {
+      padding: 18px 16px;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .pt-page .pt-actions {
+      width: 100%;
+    }
+    .pt-page .pt-actions .pt-btn {
+      flex: 1;
+      justify-content: center;
+    }
+    .pt-page .pt-stats {
+      grid-template-columns: 1fr;
+    }
+    .pt-page .pt-card-head {
+      padding: 15px 16px;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .pt-page .pt-card-head .pt-btn { width: 100%; justify-content: center; }
+    .pt-page .pt-card-body { padding: 15px 16px; }
+    .pt-page .pt-section { padding: 15px 16px; }
+    .pt-page .pt-section-top { flex-direction: column; align-items: stretch; }
+    .pt-page .pt-section-actions { width: 100%; }
+    .pt-page .pt-section-actions .pt-btn { flex: 1; justify-content: center; }
+  }
+
+  @media (max-width: 480px) {
+    .pt-page .pt-header h1 { font-size: 1.15rem; }
+    .pt-page .pt-header-icon { width: 38px; height: 38px; font-size: 17px; }
+    .pt-page .pt-stat-value { font-size: 1.25rem; }
+    .pt-page .pt-btn { font-size: 12px; padding: 8px 11px; }
+    .pt-page .pt-btn-sm { font-size: 11px; padding: 6px 10px; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid pt-page">
+
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a href="{% url 'permit:permit_type_list' %}">Permit Types</a></li>
+      <li class="breadcrumb-item active" aria-current="page">{{ permit_type.name }}</li>
+    </ol>
+  </nav>
+
+  <!-- ========================================================== -->
+  <!-- PAGE HEADER                                                -->
+  <!-- ========================================================== -->
+  <header class="pt-header">
+    <div class="pt-header-left">
+      <div class="pt-header-icon">
+        <i class="fas fa-file-alt"></i>
+      </div>
+      <div>
+        <h1>{{ permit_type.name }}</h1>
+        <p class="pt-subtitle">
+          <span>Permit type configuration</span>
+          <span class="pt-code">{{ permit_type.code }}</span>
+        </p>
+      </div>
+    </div>
+    <div class="pt-actions">
+      <a class="pt-btn pt-btn-light" href="{% url 'permit:permit_type_update' permit_type.pk %}">
+        <i class="fas fa-pen"></i> Edit permit type
+      </a>
+      <a class="pt-btn pt-btn-primary" href="{% url 'permit:permit_section_create' permit_type.pk %}">
+        <i class="fas fa-plus"></i> Add section
+      </a>
+    </div>
+  </header>
+
+  <!-- ========================================================== -->
+  <!-- STATS                                                      -->
+  <!-- ========================================================== -->
+  <div class="pt-stats">
+    <div class="pt-stat">
+      <div class="pt-stat-icon teal">
+        <i class="fas fa-toggle-on"></i>
+      </div>
+      <div class="pt-stat-body">
+        <div class="pt-stat-label">Permit type status</div>
+        <div class="pt-stat-value">
+          {% if permit_type.is_active %}
+            <span class="pt-badge pt-active"><i class="fas fa-check-circle"></i> Active</span>
+          {% else %}
+            <span class="pt-badge pt-inactive"><i class="fas fa-times-circle"></i> Inactive</span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="pt-stat">
+      <div class="pt-stat-icon green">
+        <i class="fas fa-layer-group"></i>
+      </div>
+      <div class="pt-stat-body">
+        <div class="pt-stat-label">Active sections</div>
+        <div class="pt-stat-value">{{ active_sections_count }}</div>
+      </div>
+    </div>
+    <div class="pt-stat">
+      <div class="pt-stat-icon amber">
+        <i class="fas fa-question-circle"></i>
+      </div>
+      <div class="pt-stat-body">
+        <div class="pt-stat-label">Total questions</div>
+        <div class="pt-stat-value">{{ total_questions_count }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================== -->
+  <!-- DETAILS CARD                                               -->
+  <!-- ========================================================== -->
+  <section class="pt-card">
+    <div class="pt-card-head">
+      <div>
+        <h2>Permit type details</h2>
+        <div class="pt-muted">Overview and configured sections</div>
+      </div>
+      <span class="pt-badge {% if permit_type.is_active %}pt-active{% else %}pt-inactive{% endif %}">
+        {% if permit_type.is_active %}<i class="fas fa-check-circle"></i> Active{% else %}<i class="fas fa-times-circle"></i> Inactive{% endif %}
+      </span>
+    </div>
+    {% if permit_type.description %}
+      <div class="pt-card-body">{{ permit_type.description|linebreaksbr }}</div>
+    {% else %}
+      <div class="pt-card-body pt-muted">No description has been added.</div>
+    {% endif %}
+  </section>
+
+  <!-- ========================================================== -->
+  <!-- SECTIONS CARD                                              -->
+  <!-- ========================================================== -->
+  <section class="pt-card">
+    <div class="pt-card-head">
+      <div>
+        <h2>Sections</h2>
+        <div class="pt-muted">{{ sections|length }} section{{ sections|length|pluralize }} configured</div>
+      </div>
+      <a class="pt-btn pt-btn-primary pt-btn-sm" href="{% url 'permit:permit_section_create' permit_type.pk %}">
+        <i class="fas fa-plus"></i> Add section
+      </a>
+    </div>
+
+    {% for section in sections %}
+      <article class="pt-section">
+        <div class="pt-section-top">
+          <div class="pt-section-info">
+            <h3>{{ section.name }}</h3>
+            {% if section.description %}
+              <div class="pt-section-desc">{{ section.description|linebreaksbr }}</div>
+            {% endif %}
+            <div class="pt-section-meta">
+              <span>
+                <i class="fas fa-question-circle"></i>
+                {{ section.questions.all|length }} question{{ section.questions.all|length|pluralize }}
+              </span>
+              <span class="pt-badge {% if section.is_active %}pt-active{% else %}pt-inactive{% endif %}">
+                {% if section.is_active %}Active{% else %}Inactive{% endif %}
+              </span>
+            </div>
+          </div>
+          <div class="pt-section-actions">
+            <a class="pt-btn pt-btn-light pt-btn-sm"
+               href="{% url 'permit:permit_section_update' permit_type.pk section.pk %}">
+              <i class="fas fa-pen"></i> Edit section
+            </a>
+            <a class="pt-btn pt-btn-primary pt-btn-sm"
+               href="{% url 'permit:permit_question_manage' permit_type.pk section.pk %}">
+              <i class="fas fa-list-check"></i> Manage questions
+            </a>
+          </div>
+        </div>
+
+        {% if section.questions.all %}
+          <ul class="pt-question-list">
+            {% for question in section.questions.all %}
+              <li class="pt-question">
+                <div class="pt-question-title">{{ question.question_text|linebreaksbr }}</div>
+                <div class="pt-question-meta">
+                  <span class="pt-tag">{{ question.get_field_type_display }}</span>
+                  {% if question.is_required %}
+                    <span class="pt-tag">Required</span>
+                  {% endif %}
+                  {% if not question.is_active %}
+                    <span class="pt-badge pt-inactive">Inactive</span>
+                  {% endif %}
+                  {% if question.options %}
+                    <span class="pt-tag">
+                      Options:
+                      {% for option in question.options %}{{ option }}{% if not forloop.last %}, {% endif %}{% endfor %}
+                    </span>
+                  {% endif %}
+                </div>
+                {% if question.help_text %}
+                  <div class="pt-help">{{ question.help_text }}</div>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <div class="pt-no-questions">
+            <i class="fas fa-inbox mr-1"></i> No questions in this section yet.
+          </div>
+        {% endif %}
+      </article>
+    {% empty %}
+      <div class="pt-empty">
+        <i class="fas fa-layer-group fa-3x"></i>
+        <div class="pt-empty-title">No sections configured</div>
+        <p>Create a section to start defining permit questions.</p>
+        <a class="pt-btn pt-btn-primary" href="{% url 'permit:permit_section_create' permit_type.pk %}">
+          <i class="fas fa-plus"></i> Add first section
+        </a>
+      </div>
+    {% endfor %}
+  </section>
+
+</div>
+{% endblock %}

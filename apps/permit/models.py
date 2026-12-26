@@ -80,6 +80,114 @@ class PermitType(models.Model):
     def __str__(self):
         return f"{self.name} ({self.code})"
 
+# PERMIT SECTIONS
+class PermitSection(models.Model):
+    """
+    Configurable section belonging to a Permit Type.
+    Example: Fire Safety, Electrical Safety, PPE.
+    """
+    permit_type = models.ForeignKey(PermitType, on_delete=models.CASCADE, related_name='sections')
+    name = models.CharField(max_length=150)
+    description = models.TextField(blank=True, help_text="Optional description of this section.")
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+        verbose_name = 'Permit Section'
+        verbose_name_plural = 'Permit Sections'
+
+    def __str__(self):
+        return f"{self.permit_type.name} - {self.name}"
+
+
+# PERMIT QUESTIONS
+class PermitQuestion(models.Model):
+    """
+    Configurable question belonging to a Permit Section.
+    Supports different input types and optional predefined options.
+    """
+
+    FIELD_TYPE_CHOICES = [
+        ('text', 'Short Text'),
+        ('textarea', 'Long Text'),
+        ('number', 'Number'),
+        ('date', 'Date'),
+        ('datetime', 'Date and Time'),
+        ('yes_no', 'Yes / No'),
+        ('yes_no_na', 'Yes / No / N/A'),
+        ('select', 'Dropdown'),
+        ('radio', 'Radio Button'),
+        ('checkbox', 'Checkbox'),
+        ('multiselect', 'Multiple Select'),
+    ]
+
+    OPTION_FIELD_TYPES = [
+        'select',
+        'radio',
+        'multiselect',
+    ]
+
+    section = models.ForeignKey(PermitSection, on_delete=models.CASCADE, related_name='questions')
+    question_text = models.TextField()
+    field_type = models.CharField(max_length=20, choices=FIELD_TYPE_CHOICES, default='text')
+    options = models.JSONField(default=list, blank=True,
+        help_text=(
+            "Options for Dropdown, Radio Button and Multiple Select. "
+            "Example: [\"Option 1\", \"Option 2\"]"
+        )
+    )
+
+    is_required = models.BooleanField(default=False, help_text="Whether the user must answer this question.")
+    help_text = models.CharField(max_length=500, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+        verbose_name = 'Permit Question'
+        verbose_name_plural = 'Permit Questions'
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        # Validate options for option-based fields
+        if self.field_type in self.OPTION_FIELD_TYPES:
+            if not isinstance(self.options, list):
+                errors['options'] = "Options must be provided as a list."
+            elif not self.options:
+                errors['options'] = (
+                    "At least one option is required for this question type."
+                )
+            elif any(
+                not isinstance(option, str) or not option.strip()
+                for option in self.options
+            ):
+                errors['options'] = (
+                    "Every option must be a non-empty text value."
+                )
+            elif len({
+                option.strip().casefold()
+                for option in self.options
+            }) != len(self.options):
+                errors['options'] = "Duplicate options are not allowed."
+
+        else:
+            # Non-option fields should not retain irrelevant options
+            if self.options not in (None, []):
+                errors['options'] = (
+                    "Options are only supported for Dropdown, "
+                    "Radio Button and Multiple Select questions."
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.section.name} - {self.question_text[:60]}"
 
 # PERMIT
 class Permit(models.Model):

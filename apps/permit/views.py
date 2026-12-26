@@ -1,6 +1,6 @@
 from django.views.generic import ListView, CreateView, UpdateView, DeleteView, DetailView, TemplateView
 from django.views import View
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from .models import *
@@ -9,11 +9,12 @@ from .forms import *
 from django.utils import timezone
 from django.http import JsonResponse
 from datetime import timedelta
-from django.shortcuts import redirect, get_object_or_404
+from django.shortcuts import redirect, get_object_or_404, render
 from django.contrib import messages
 from django.db import transaction
 from .utils import generate_permit_pdf
 import json
+from django.core.exceptions import ValidationError
 
 # PERMIT TYPE LIST VIEW
 class PermitTypeListView(LoginRequiredMixin, ListView):
@@ -82,15 +83,156 @@ class PermitTypeUpdateView(LoginRequiredMixin, UpdateView):
         context['action'] = 'Update'
         return context
 
+
+# PERMIT TYPE DETAIL VIEW
+class PermitTypeDetailView(LoginRequiredMixin, DetailView):
+    model = PermitType
+    template_name = 'permit/permit_type_detail.html'
+    context_object_name = 'permit_type'
+
+    def get_queryset(self):
+        return PermitType.objects.prefetch_related(
+            'sections__questions'
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        sections = self.object.sections.all()
+        context['sections'] = sections
+        context['active_sections_count'] = sections.filter(is_active=True).count()
+        context['total_questions_count'] = PermitQuestion.objects.filter(section__permit_type=self.object).count()
+
+        return context
+
+
+# PERMIT SECTION CREATE VIEW
+class PermitSectionCreateView(LoginRequiredMixin, CreateView):
+    model = PermitSection
+    form_class = PermitSectionForm
+    template_name = 'permit/permit_section_form.html'
+
+    def dispatch(self, request, *args, **kwargs):
+        self.permit_type = get_object_or_404(
+            PermitType,
+            pk=self.kwargs['permit_type_pk']
+        )
+        return super().dispatch(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        form.instance.permit_type = self.permit_type
+        response = super().form_valid(form)
+        messages.success(self.request, "Section created successfully.")
+        return response
+
+    def get_success_url(self):
+        return reverse('permit:permit_type_detail', kwargs={'pk': self.permit_type.pk})
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['permit_type'] = self.permit_type
+        context['action'] = 'Create'
+        return context
+
+# PERMIT SECTION UPDATE VIEW
+class PermitSectionUpdateView(LoginRequiredMixin, UpdateView):
+    model = PermitSection
+    form_class = PermitSectionForm
+    template_name = 'permit/permit_section_form.html'
+
+    def get_queryset(self):
+        return PermitSection.objects.filter(permit_type_id=self.kwargs['permit_type_pk'])
+
+    def get_success_url(self):
+        return reverse('permit:permit_type_detail', kwargs={'pk': self.object.permit_type_id})
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request,"Section updated successfully.")
+        return response
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['permit_type'] = self.object.permit_type
+        context['action'] = 'Update'
+        return context
+
+# MANAGE PERMIT QUESTIONS
+class PermitQuestionManageView(LoginRequiredMixin, View):
+    template_name = 'permit/permit_question_manage.html'
+
+    def get_section(self):
+        return get_object_or_404(
+            PermitSection.objects.select_related('permit_type'),
+            pk=self.kwargs['section_pk'],
+            permit_type_id=self.kwargs['permit_type_pk']
+        )
+
+    def get(self, request, *args, **kwargs):
+        section = self.get_section()
+        formset = PermitQuestionFormSet(instance=section, prefix='questions')
+        return self.render_page(section, formset)
+
+    def post(self, request, *args, **kwargs):
+        section = self.get_section()
+        formset = PermitQuestionFormSet(request.POST, instance=section, prefix='questions')
+
+        if formset.is_valid():
+            try:
+                with transaction.atomic():
+                    questions = formset.save(commit=False)
+                    for question in formset.deleted_objects:
+                        question.delete()
+                    for question in questions:
+                        question.section = section
+                        question.full_clean()
+                        question.save()
+                    formset.save_m2m()
+
+                messages.success(request, "Questions saved successfully.")
+
+                return redirect('permit:permit_type_detail', pk=section.permit_type_id)
+
+            except ValidationError as exc:
+                messages.error(request, f"Unable to save questions: {exc}")
+        return self.render_page(section, formset)
+
+    def render_page(self, section, formset):
+        return render(
+            self.request,
+            self.template_name,
+            {
+                'section': section,
+                'permit_type': section.permit_type,
+                'formset': formset,
+            }
+        )
+
 # PERMIT TYPE DELETE VIEW
 class PermitTypeDeleteView(LoginRequiredMixin, DeleteView):
     model = PermitType
     template_name = 'permit/permit_type_confirm_delete.html'
     success_url = reverse_lazy('permit:permit_type_list')
 
-    def delete(self, request, *args, **kwargs):
-        messages.success(self.request, "Permit Type deleted successfully.")
-        return super().delete(request, *args, **kwargs)
+    def form_valid(self, form):
+        permit_type = self.object
+        if permit_type.sections.exists():
+            messages.error(
+                self.request,
+                "This Permit Type contains configured sections. "
+                "Deactivate it instead of deleting it."
+            )
+            return redirect('permit:permit_type_list')
+
+        if permit_type.permits.exists():
+            messages.error(
+                self.request,
+                "This Permit Type is linked to existing permits "
+                "and cannot be deleted."
+            )
+
+            return redirect('permit:permit_type_list')
+        messages.success(self.request,"Permit Type deleted successfully.")
+        return super().form_valid(form)
 
 class PermitCreateView(LoginRequiredMixin, CreateView):
     model = Permit

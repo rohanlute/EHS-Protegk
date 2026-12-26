@@ -1,13 +1,7 @@
 from django import forms
 from django.forms import inlineformset_factory
 from django.utils import timezone
-from .models import (
-    Permit,
-    PermitContractor,
-    PermitAttachment,
-    PermitExtension,
-    PermitClosure,
-)
+from .models import *
 from apps.organizations.models import Plant, Zone, Location, SubLocation
 
 
@@ -57,7 +51,7 @@ class PermitForm(forms.ModelForm):
         user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
 
-        # ✅ Pre-fill hazards (IMPORTANT for edit)
+        # Pre-fill hazards
         if self.instance and self.instance.pk and self.instance.hazards:
             self.initial['hazards'] = self.instance.hazards
 
@@ -92,6 +86,147 @@ class PermitForm(forms.ModelForm):
             raise forms.ValidationError("Please select at least one hazard.")
         return hazards
 
+
+# PERMIT SECTION FORM
+class PermitSectionForm(forms.ModelForm):
+    class Meta:
+        model = PermitSection
+        fields = [
+            'name',
+            'description',
+            'is_active',
+        ]
+
+        widgets = {
+            'name': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Enter section name'
+            }),
+
+            'description': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'placeholder': 'Enter section description'
+            }),
+
+            'is_active': forms.CheckboxInput(attrs={
+                'class': 'form-check-input'
+            }),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.fields['name'].required = True
+
+
+# PERMIT QUESTION FORM
+class PermitQuestionForm(forms.ModelForm):
+
+    options_text = forms.CharField(
+        required=False,
+        label="Question Options",
+        widget=forms.Textarea(attrs={
+            'class': 'form-control',
+            'rows': 4,
+            'placeholder': (
+                'Enter one option per line.\n'
+                'Example:\n'
+                'Yes\n'
+                'No\n'
+                'Not Applicable'
+            )
+        }),
+        help_text="Enter one option per line. Used for Dropdown, Radio and Multiple Select."
+    )
+
+    class Meta:
+        model = PermitQuestion
+
+        fields = [
+            'question_text',
+            'field_type',
+            'is_required',
+            'help_text',
+            'is_active',
+        ]
+
+        widgets = {
+            'question_text': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 2,
+                'placeholder': 'Enter question'
+            }),
+
+            'field_type': forms.Select(attrs={
+                'class': 'form-select'
+            }),
+
+            'is_required': forms.CheckboxInput(attrs={
+                'class': 'form-check-input'
+            }),
+
+            'help_text': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'placeholder': 'Optional instructions for the user'
+            }),
+
+            'is_active': forms.CheckboxInput(attrs={
+                'class': 'form-check-input'
+            }),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.fields['question_text'].required = True
+        # Populate options when editing an existing question
+        if self.instance and self.instance.pk:
+            self.initial['options_text'] = '\n'.join(
+                self.instance.options or []
+            )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        field_type = cleaned_data.get('field_type')
+        options_text = cleaned_data.get('options_text', '')
+
+        options = [
+            option.strip()
+            for option in options_text.splitlines()
+            if option.strip()
+        ]
+
+        if field_type in PermitQuestion.OPTION_FIELD_TYPES:
+            if not options:
+                self.add_error('options_text', 'Please enter at least one option.')
+            elif len({option.casefold() for option in options}) != len(options):
+                self.add_error('options_text', 'Duplicate options are not allowed.')
+            cleaned_data['options'] = options
+        else:
+            cleaned_data['options'] = []
+
+        return cleaned_data
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        instance.options = self.cleaned_data.get('options', [])
+        if commit:
+            instance.full_clean()
+            instance.save()
+            self.save_m2m()
+
+        return instance
+
+PermitQuestionFormSet = inlineformset_factory(
+    PermitSection,
+    PermitQuestion,
+    form=PermitQuestionForm,
+    extra=1,
+    can_delete=True,
+    validate_min=False,
+)
 
 class PermitExtensionRequestForm(forms.ModelForm):
     class Meta:

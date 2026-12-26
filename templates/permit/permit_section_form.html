@@ -1,0 +1,421 @@
+{% extends 'base/base.html' %}
+
+{% block title %}{{ action }} Section | {{ permit_type.name }}{% endblock %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'permit:permit_type_list' %}">Permit Types</a></li>
+<li class="breadcrumb-item"><a href="{% url 'permit:permit_type_detail' permit_type.pk %}">{{ permit_type.name }}</a></li>
+<li class="breadcrumb-item active" aria-current="page">{{ action }} section</li>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  /* ===== PERMIT SECTION FORM - Premium Teal Theme ===== */
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+  .ps-page {
+    --ps-teal: #0d9488;
+    --ps-teal-dark: #0f766e;
+    --ps-teal-light: rgba(13, 148, 136, 0.08);
+    --ps-ink: #0f172a;
+    --ps-secondary: #334155;
+    --ps-muted: #64748b;
+    --ps-line: #e2e8f0;
+    --ps-bg: #f1f5f9;
+    --ps-card: #ffffff;
+    --ps-red: #dc2626;
+    --ps-red-light: #fef2f2;
+    --ps-red-line: #fecaca;
+    --ps-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    --ps-shadow-hover: 0 4px 20px rgba(13, 148, 136, 0.10);
+    --ps-radius: 14px;
+    --ps-radius-sm: 8px;
+    color: var(--ps-ink);
+    font-family: 'Inter', sans-serif;
+  }
+
+  .ps-page .content-wrapper { background: var(--ps-bg) !important; }
+
+  /* ===== BREADCRUMB ===== */
+  .ps-page .breadcrumb {
+    background: transparent;
+    padding: 0.4rem 0;
+    margin: 0 0 4px;
+    font-weight: 500;
+  }
+  .ps-page .breadcrumb-item a {
+    color: var(--ps-teal);
+    text-decoration: none;
+  }
+  .ps-page .breadcrumb-item a:hover {
+    color: var(--ps-teal-dark);
+    text-decoration: underline;
+  }
+  .ps-page .breadcrumb-item.active { color: var(--ps-muted); }
+
+  /* ===== HEADER ===== */
+  .ps-page .ps-header {
+    background: var(--ps-card);
+    border: 1px solid var(--ps-line);
+    border-radius: var(--ps-radius);
+    box-shadow: var(--ps-shadow);
+    padding: 22px 24px;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .ps-page .ps-header-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    background: var(--ps-teal-light);
+    color: var(--ps-teal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+  }
+
+  .ps-page .ps-header h1 {
+    font-size: 1.35rem;
+    font-weight: 700;
+    margin: 0 0 4px;
+    color: var(--ps-ink);
+    line-height: 1.2;
+  }
+
+  .ps-page .ps-header .ps-subtitle {
+    color: var(--ps-muted);
+    font-size: 0.88rem;
+    margin: 0;
+  }
+
+  .ps-page .ps-muted { color: var(--ps-muted); }
+
+  /* ===== CARD - FULL WIDTH RESPONSIVE ===== */
+  .ps-page .ps-card {
+    background: var(--ps-card);
+    border: 1px solid var(--ps-line);
+    border-radius: var(--ps-radius);
+    box-shadow: var(--ps-shadow);
+    overflow: hidden;
+    width: 100%;
+    max-width: 980px;
+    transition: box-shadow 0.3s ease;
+  }
+  .ps-page .ps-card:hover {
+    box-shadow: var(--ps-shadow-hover);
+  }
+
+  .ps-page .ps-card-head {
+    background: linear-gradient(120deg, #0d9488, #0f766e);
+    color: #fff;
+    padding: 16px 22px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .ps-page .ps-card-head h2 {
+    font-size: 1.05rem;
+    margin: 0;
+    font-weight: 700;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ps-page .ps-card-head h2 i {
+    font-size: 15px;
+    opacity: 0.9;
+  }
+
+  .ps-page .ps-card-body {
+    padding: 24px 22px;
+  }
+
+  /* ===== FIELDS ===== */
+  .ps-page .ps-field {
+    margin-bottom: 20px;
+  }
+
+  .ps-page .ps-field label {
+    display: block;
+    font-weight: 600;
+    font-size: 0.88rem;
+    color: var(--ps-secondary);
+    margin-bottom: 7px;
+    letter-spacing: 0.1px;
+  }
+
+  .ps-page .ps-field label .text-danger {
+    color: var(--ps-red);
+    font-weight: 700;
+  }
+
+  .ps-page .form-control {
+    display: block;
+    width: 100%;
+    border: 1.5px solid #cbd5e1;
+    border-radius: var(--ps-radius-sm);
+    min-height: 44px;
+    padding: 10px 14px;
+    font-size: 0.92rem;
+    font-family: 'Inter', sans-serif;
+    color: var(--ps-ink);
+    background: #fff;
+    transition: all 0.2s ease;
+  }
+
+  .ps-page .form-control::placeholder { color: #94a3b8; }
+  .ps-page .form-control:hover { border-color: #94a3b8; }
+  .ps-page .form-control:focus {
+    outline: none;
+    border-color: var(--ps-teal);
+    box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.12);
+    background: #fff;
+  }
+
+  .ps-page textarea.form-control {
+    min-height: 110px;
+    resize: vertical;
+    line-height: 1.55;
+  }
+
+  .ps-page .form-text {
+    display: block;
+    color: var(--ps-muted);
+    font-size: 0.8rem;
+    margin-top: 6px;
+    line-height: 1.4;
+  }
+
+  /* ===== CHECKBOX ROW - FIXED ===== */
+  .ps-page .ps-check {
+    background: #f8fafc;
+    border: 1px solid var(--ps-line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    transition: all 0.2s ease;
+  }
+  .ps-page .ps-check:hover {
+    background: var(--ps-teal-light);
+    border-color: rgba(13, 148, 136, 0.25);
+  }
+
+  /* Handle both plain input and Django/Bootstrap wrapped .form-check */
+  .ps-page .ps-check .form-check,
+  .ps-page .ps-check > div {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px;
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 22px;
+  }
+
+  .ps-page .ps-check input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--ps-teal);
+    cursor: pointer;
+    flex-shrink: 0;
+    margin: 0 !important;
+    position: static !important;
+  }
+
+  .ps-page .ps-check label,
+  .ps-page .ps-check .form-check-label {
+    margin: 0 !important;
+    padding: 0 !important;
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--ps-secondary);
+    cursor: pointer;
+    display: inline-block !important;
+    line-height: 1.4;
+    position: static !important;
+  }
+
+  /* ===== ERRORS ===== */
+  .ps-page .ps-errors {
+    color: var(--ps-red);
+    font-size: 0.83rem;
+    margin-top: 6px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .ps-page .ps-errors::before {
+    content: "\f06a";
+    font-family: "Font Awesome 5 Free";
+    font-weight: 900;
+    font-size: 12px;
+  }
+
+  .ps-page .ps-form-errors {
+    border: 1px solid var(--ps-red-line);
+    background: var(--ps-red-light);
+    color: #991b1b;
+    border-radius: var(--ps-radius-sm);
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    font-size: 0.88rem;
+    font-weight: 500;
+  }
+
+  /* ===== ACTIONS ===== */
+  .ps-page .ps-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 20px;
+    margin-top: 4px;
+    border-top: 1px solid var(--ps-line);
+    flex-wrap: wrap;
+  }
+
+  .ps-page .ps-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--ps-radius-sm);
+    padding: 10px 16px;
+    font-weight: 600;
+    font-size: 13px;
+    font-family: 'Inter', sans-serif;
+    transition: all 0.2s ease;
+    cursor: pointer;
+    white-space: nowrap;
+    line-height: 1;
+    border: 1px solid transparent;
+    text-decoration: none;
+  }
+  .ps-page .ps-btn i { font-size: 12px; }
+
+  .ps-page .ps-primary {
+    background: var(--ps-teal);
+    border-color: var(--ps-teal);
+    color: #fff;
+  }
+  .ps-page .ps-primary:hover {
+    background: var(--ps-teal-dark);
+    border-color: var(--ps-teal-dark);
+    color: #fff;
+    text-decoration: none;
+    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25);
+    transform: translateY(-1px);
+  }
+
+  .ps-page .ps-btn-light {
+    background: #fff;
+    border: 1px solid var(--ps-line);
+    color: var(--ps-secondary);
+  }
+  .ps-page .ps-btn-light:hover {
+    background: var(--ps-teal-light);
+    border-color: var(--ps-teal);
+    color: var(--ps-teal-dark);
+    text-decoration: none;
+  }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 768px) {
+    .ps-page .ps-header { padding: 18px 16px; }
+    .ps-page .ps-header h1 { font-size: 1.15rem; }
+    .ps-page .ps-header-icon { width: 38px; height: 38px; font-size: 17px; }
+    .ps-page .ps-card-body { padding: 18px 16px; }
+    .ps-page .ps-card-head { padding: 14px 16px; }
+    .ps-page .ps-actions {
+      flex-direction: column-reverse;
+      align-items: stretch;
+    }
+    .ps-page .ps-actions .ps-btn {
+      width: 100%;
+      justify-content: center;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .ps-page .ps-btn { font-size: 12px; padding: 9px 13px; }
+    .ps-page .form-control { font-size: 0.88rem; padding: 9px 12px; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid ps-page">
+
+  <header class="ps-header">
+    <div class="ps-header-icon">
+      <i class="fas fa-layer-group"></i>
+    </div>
+    <div>
+      <h1>{{ action }} section</h1>
+      <p class="ps-subtitle">Configure a section for <strong>{{ permit_type.name }}</strong>.</p>
+    </div>
+  </header>
+
+  <section class="ps-card">
+    <div class="ps-card-head">
+      <h2><i class="fas fa-layer-group"></i> Section details</h2>
+    </div>
+    <div class="ps-card-body">
+      <form method="post" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="ps-form-errors">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        <div class="ps-field">
+          <label for="{{ form.name.id_for_label }}">
+            {{ form.name.label }} <span class="text-danger">*</span>
+          </label>
+          {{ form.name }}
+          {% if form.name.help_text %}
+            <small class="form-text">{{ form.name.help_text }}</small>
+          {% endif %}
+          {% if form.name.errors %}
+            <div class="ps-errors">{{ form.name.errors }}</div>
+          {% endif %}
+        </div>
+
+        <div class="ps-field">
+          <label for="{{ form.description.id_for_label }}">
+            {{ form.description.label }}
+          </label>
+          {{ form.description }}
+          {% if form.description.help_text %}
+            <small class="form-text">{{ form.description.help_text }}</small>
+          {% endif %}
+          {% if form.description.errors %}
+            <div class="ps-errors">{{ form.description.errors }}</div>
+          {% endif %}
+        </div>
+
+        <div class="ps-field ps-check">
+          {{ form.is_active }}
+          <label for="{{ form.is_active.id_for_label }}">{{ form.is_active.label }}</label>
+          {% if form.is_active.errors %}
+            <div class="ps-errors">{{ form.is_active.errors }}</div>
+          {% endif %}
+        </div>
+
+        <div class="ps-actions">
+          <a class="ps-btn ps-btn-light" href="{% url 'permit:permit_type_detail' permit_type.pk %}">
+            <i class="fas fa-times"></i> Cancel
+          </a>
+          <button type="submit" class="ps-btn ps-primary">
+            <i class="fas fa-check"></i> Save section
+          </button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+</div>
+{% endblock %}

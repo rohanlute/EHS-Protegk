@@ -1,0 +1,350 @@
+{% extends 'base/base.html' %}
+
+{% block title %}Manage Questions | {{ section.name }}{% endblock %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'permit:permit_type_list' %}">Permit Types</a></li>
+<li class="breadcrumb-item"><a href="{% url 'permit:permit_type_detail' permit_type.pk %}">{{ permit_type.name }}</a></li>
+<li class="breadcrumb-item active" aria-current="page">{{ section.name }} questions</li>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+  .pq-page {
+    --ps-teal: #0d9488;
+    --ps-teal-dark: #0f766e;
+    --ps-teal-light: rgba(13, 148, 136, 0.08);
+    --ps-ink: #0f172a;
+    --ps-secondary: #334155;
+    --ps-muted: #64748b;
+    --ps-line: #e2e8f0;
+    --ps-bg: #f1f5f9;
+    --ps-card: #ffffff;
+    --ps-red: #dc2626;
+    --ps-red-light: #fef2f2;
+    --ps-red-line: #fecaca;
+    --ps-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    --ps-shadow-hover: 0 4px 20px rgba(13, 148, 136, 0.10);
+    --ps-radius: 14px;
+    --ps-radius-sm: 8px;
+    color: var(--ps-ink);
+    font-family: 'Inter', sans-serif;
+  }
+  .pq-page .content-wrapper { background: var(--ps-bg) !important; }
+  .pq-page .breadcrumb { background: transparent; padding: .4rem 0; margin: 0 0 4px; font-weight: 500; }
+  .pq-page .breadcrumb-item a { color: var(--ps-teal); text-decoration: none; }
+  .pq-page .breadcrumb-item a:hover { color: var(--ps-teal-dark); text-decoration: underline; }
+  .pq-page .breadcrumb-item.active, .pq-page .ps-muted { color: var(--ps-muted); }
+
+  .pq-page .ps-header {
+    background: var(--ps-card); border: 1px solid var(--ps-line); border-radius: var(--ps-radius);
+    box-shadow: var(--ps-shadow); padding: 22px 24px; margin-bottom: 20px;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .pq-page .ps-header-icon {
+    width: 46px; height: 46px; border-radius: 12px; background: var(--ps-teal-light);
+    color: var(--ps-teal); display: flex; align-items: center; justify-content: center;
+    font-size: 20px; flex-shrink: 0;
+  }
+  .pq-page .ps-header h1 { font-size: 1.35rem; font-weight: 700; margin: 0 0 4px; color: var(--ps-ink); line-height: 1.2; }
+  .pq-page .ps-header .ps-subtitle { color: var(--ps-muted); font-size: .88rem; margin: 0; }
+
+  .pq-page .ps-card {
+    background: var(--ps-card); border: 1px solid var(--ps-line); border-radius: var(--ps-radius);
+    box-shadow: var(--ps-shadow); overflow: hidden; width: 100%; max-width: 980px;
+    transition: box-shadow .3s ease;
+  }
+  .pq-page .ps-card:hover { box-shadow: var(--ps-shadow-hover); }
+  .pq-page .ps-card-head {
+    background: linear-gradient(120deg, #0d9488, #0f766e); color: #fff; padding: 16px 22px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .pq-page .ps-card-head h2 { font-size: 1.05rem; margin: 0; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px; }
+  .pq-page .ps-add-question-top { background: #fff; border-color: #fff; color: var(--ps-teal-dark); }
+  .pq-page .ps-add-question-top:hover { background: #f0fdfa; border-color: #f0fdfa; color: var(--ps-teal-dark); }
+  .pq-page .ps-card-body { padding: 24px 22px; }
+  .pq-page .ps-question-block {
+    position: relative; padding: 22px 22px 8px; margin-bottom: 22px;
+    border: 1px solid var(--ps-line); border-left: 4px solid var(--ps-teal);
+    border-radius: 12px; background: #fbfdfd;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, .045);
+    transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+  }
+  .pq-page .ps-question-block:hover {
+    border-color: rgba(13, 148, 136, .35); border-left-color: var(--ps-teal-dark);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .08); transform: translateY(-1px);
+  }
+  .pq-page .ps-question-block:last-child { margin-bottom: 0; }
+  .pq-page .ps-question-heading {
+    display: flex; align-items: center; gap: 8px; color: var(--ps-teal-dark);
+    font-size: .92rem; font-weight: 700; margin: 0 0 20px;
+  }
+  .pq-page .ps-question-topline { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .pq-page .ps-question-topline .ps-question-heading { margin: 0; }
+  .pq-page .ps-remove-question {
+    display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+    padding: 6px 10px; border: 1px solid #fecaca; border-radius: 7px;
+    background: #fff; color: #b91c1c; font: inherit; font-size: .78rem; font-weight: 600;
+    cursor: pointer; transition: background .2s ease, border-color .2s ease;
+  }
+  .pq-page .ps-remove-question:hover { background: #fef2f2; border-color: #f87171; }
+  .pq-page .ps-delete-field { display: none !important; }
+  .pq-page .ps-question-heading::before {
+    content: ""; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--ps-teal); box-shadow: 0 0 0 4px var(--ps-teal-light);
+  }
+  .pq-page .ps-field { margin-bottom: 20px; }
+  .pq-page .ps-field label { display: block; font-weight: 600; font-size: .88rem; color: var(--ps-secondary); margin-bottom: 7px; letter-spacing: .1px; }
+  .pq-page .ps-field label .text-danger { color: var(--ps-red); font-weight: 700; }
+  .pq-page .form-control, .pq-page .form-select {
+    display: block; width: 100%; border: 1.5px solid #cbd5e1; border-radius: var(--ps-radius-sm);
+    min-height: 44px; padding: 10px 14px; font-size: .92rem; font-family: 'Inter', sans-serif;
+    color: var(--ps-ink); background: #fff; transition: all .2s ease;
+  }
+  .pq-page .form-control::placeholder { color: #94a3b8; }
+  .pq-page .form-control:hover, .pq-page .form-select:hover { border-color: #94a3b8; }
+  .pq-page .form-control:focus, .pq-page .form-select:focus {
+    outline: none; border-color: var(--ps-teal); box-shadow: 0 0 0 4px rgba(13, 148, 136, .12); background: #fff;
+  }
+  .pq-page textarea.form-control { min-height: 100px; resize: vertical; line-height: 1.55; }
+  .pq-page .form-text { display: block; color: var(--ps-muted); font-size: .8rem; margin-top: 6px; line-height: 1.4; }
+  .pq-page .ps-check {
+    background: #f8fafc; border: 1px solid var(--ps-line); border-radius: 10px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 9px;
+    padding: 14px 16px; margin-bottom: 12px; transition: all .2s ease;
+  }
+  .pq-page .ps-check:hover { background: var(--ps-teal-light); border-color: rgba(13, 148, 136, .25); }
+  .pq-page .ps-check input[type="checkbox"] {
+    position: static; display: inline-block; flex: 0 0 18px;
+    width: 18px; height: 18px; margin: 0; accent-color: var(--ps-teal); cursor: pointer;
+  }
+  .pq-page .ps-check label { display: inline-block; font-weight: 600; font-size: .9rem; color: var(--ps-secondary); cursor: pointer; margin: 0; line-height: 1.4; }
+  .pq-page .ps-check .ps-errors { flex-basis: 100%; }
+  .pq-page .ps-errors { color: var(--ps-red); font-size: .83rem; margin-top: 6px; font-weight: 500; }
+  .pq-page .ps-form-errors { border: 1px solid var(--ps-red-line); background: var(--ps-red-light); color: #991b1b; border-radius: var(--ps-radius-sm); padding: 12px 16px; margin-bottom: 20px; font-size: .88rem; font-weight: 500; }
+  .pq-page .ps-empty { color: var(--ps-muted); background: #f8fafc; border: 1px dashed var(--ps-line); padding: 12px 15px; border-radius: var(--ps-radius-sm); margin-bottom: 18px; }
+  .pq-page .ps-empty i { color: var(--ps-teal); margin-right: 6px; }
+  .pq-page .ps-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 20px; margin-top: 4px; border-top: 1px solid var(--ps-line); flex-wrap: wrap; }
+  .pq-page .ps-btn { display: inline-flex; align-items: center; gap: 6px; border-radius: var(--ps-radius-sm); padding: 10px 16px; font-weight: 600; font-size: 13px; font-family: 'Inter', sans-serif; transition: all .2s ease; cursor: pointer; white-space: nowrap; line-height: 1; border: 1px solid transparent; text-decoration: none; }
+  .pq-page .ps-primary { background: var(--ps-teal); border-color: var(--ps-teal); color: #fff; }
+  .pq-page .ps-primary:hover { background: var(--ps-teal-dark); border-color: var(--ps-teal-dark); color: #fff; box-shadow: 0 4px 12px rgba(13, 148, 136, .25); transform: translateY(-1px); }
+  .pq-page .ps-btn-light { background: #fff; border: 1px solid var(--ps-line); color: var(--ps-secondary); }
+  .pq-page .ps-btn-light:hover { background: var(--ps-teal-light); border-color: var(--ps-teal); color: var(--ps-teal-dark); }
+  .pq-page .ps-options-field[hidden] { display: none !important; }
+
+  @media (max-width: 768px) {
+    .pq-page .ps-header { padding: 18px 16px; }
+    .pq-page .ps-header h1 { font-size: 1.15rem; }
+    .pq-page .ps-header-icon { width: 38px; height: 38px; font-size: 17px; }
+    .pq-page .ps-card-body { padding: 18px 16px; }
+    .pq-page .ps-card-head { padding: 14px 16px; }
+    .pq-page .ps-question-block { padding: 18px 16px 4px; margin-bottom: 17px; }
+    .pq-page .ps-actions { flex-direction: column-reverse; align-items: stretch; }
+    .pq-page .ps-actions .ps-btn { width: 100%; justify-content: center; }
+  }
+  @media (max-width: 480px) {
+    .pq-page .ps-btn { font-size: 12px; padding: 9px 13px; }
+    .pq-page .form-control, .pq-page .form-select { font-size: .88rem; padding: 9px 12px; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid pq-page">
+  <header class="ps-header">
+    <div class="ps-header-icon"><i class="fas fa-list-check"></i></div>
+    <div>
+      <h1>Manage questions</h1>
+      <p class="ps-subtitle">Configure questions for <strong>{{ section.name }}</strong> in {{ permit_type.name }}.</p>
+    </div>
+  </header>
+
+  <section class="ps-card">
+    <div class="ps-card-head">
+      <h2><i class="fas fa-circle-question"></i> Question details</h2>
+      <button type="button" class="ps-btn ps-add-question-top add-question-button">
+        <i class="fas fa-plus"></i> Add another question
+      </button>
+    </div>
+    <div class="ps-card-body">
+      <form method="post" novalidate>
+        {% csrf_token %}
+        {{ formset.management_form }}
+
+        {% if formset.non_form_errors %}<div class="ps-form-errors">{{ formset.non_form_errors }}</div>{% endif %}
+        {% if not section.questions.all and not formset.is_bound %}
+          <div class="ps-empty" id="no-questions-message"><i class="fas fa-circle-info"></i>No questions have been added yet. Click Add question to create the first one.</div>
+        {% endif %}
+
+        <div id="question-form-list">
+          {% for form in formset %}
+            {% if formset.is_bound or form.instance.pk %}
+              <div class="ps-question-block">
+                {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+                {% if form.non_field_errors %}<div class="ps-form-errors">{{ form.non_field_errors }}</div>{% endif %}
+                <div class="ps-question-topline">
+                  {% if form.instance.pk %}
+                    <h3 class="ps-question-heading">Question {{ forloop.counter }} · Existing question</h3>
+                  {% else %}
+                    <h3 class="ps-question-heading">Add question</h3>
+                  {% endif %}
+                  <button type="button" class="ps-remove-question remove-question-button" aria-label="Remove question">
+                    <i class="fas fa-trash-alt" aria-hidden="true"></i><span>Remove</span>
+                  </button>
+                </div>
+                <div class="ps-delete-field">{{ form.DELETE }}</div>
+
+                <div class="ps-field">
+                  <label for="{{ form.question_text.id_for_label }}">{{ form.question_text.label }} <span class="text-danger">*</span></label>
+                  {{ form.question_text }}
+                  {% if form.question_text.errors %}<div class="ps-errors">{{ form.question_text.errors }}</div>{% endif %}
+                </div>
+
+                <div class="ps-field">
+                  <label for="{{ form.field_type.id_for_label }}">Response type</label>
+                  {{ form.field_type }}
+                  {% if form.field_type.errors %}<div class="ps-errors">{{ form.field_type.errors }}</div>{% endif %}
+                </div>
+
+                <div class="ps-field ps-options-field">
+                  <label for="{{ form.options_text.id_for_label }}">{{ form.options_text.label }}</label>
+                  {{ form.options_text }}
+                  {% if form.options_text.help_text %}<small class="form-text">{{ form.options_text.help_text }}</small>{% endif %}
+                  {% if form.options_text.errors %}<div class="ps-errors">{{ form.options_text.errors }}</div>{% endif %}
+                </div>
+
+                <div class="ps-field">
+                  <label for="{{ form.help_text.id_for_label }}">{{ form.help_text.label }}</label>
+                  {{ form.help_text }}
+                  {% if form.help_text.errors %}<div class="ps-errors">{{ form.help_text.errors }}</div>{% endif %}
+                </div>
+
+                <div class="ps-check">
+                  {{ form.is_required }}
+                  <label for="{{ form.is_required.id_for_label }}">{{ form.is_required.label }}</label>
+                  {% if form.is_required.errors %}<div class="ps-errors">{{ form.is_required.errors }}</div>{% endif %}
+                </div>
+                <div class="ps-check">
+                  {{ form.is_active }}
+                  <label for="{{ form.is_active.id_for_label }}">{{ form.is_active.label }}</label>
+                  {% if form.is_active.errors %}<div class="ps-errors">{{ form.is_active.errors }}</div>{% endif %}
+                </div>
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+
+        <div class="ps-actions">
+          <a class="ps-btn ps-btn-light" href="{% url 'permit:permit_type_detail' permit_type.pk %}">
+            <i class="fas fa-times"></i> Cancel
+          </a>
+          <button type="button" class="ps-btn ps-primary add-question-button">
+            <i class="fas fa-plus"></i> Add another question
+          </button>
+          <button type="submit" class="ps-btn ps-primary"><i class="fas fa-check"></i> Save all changes</button>
+        </div>
+      </form>
+    </div>
+  </section>
+</div>
+
+<template id="empty-question-form">
+  <div class="ps-question-block">
+    {% for hidden in formset.empty_form.hidden_fields %}{{ hidden }}{% endfor %}
+    <div class="ps-question-topline">
+      <h3 class="ps-question-heading">New question</h3>
+      <button type="button" class="ps-remove-question remove-question-button" aria-label="Remove question">
+        <i class="fas fa-trash-alt" aria-hidden="true"></i><span>Remove</span>
+      </button>
+    </div>
+    <div class="ps-delete-field">{{ formset.empty_form.DELETE }}</div>
+    <div class="ps-field">
+      <label for="{{ formset.empty_form.question_text.id_for_label }}">{{ formset.empty_form.question_text.label }} <span class="text-danger">*</span></label>
+      {{ formset.empty_form.question_text }}
+    </div>
+    <div class="ps-field">
+      <label for="{{ formset.empty_form.field_type.id_for_label }}">Response type</label>
+      {{ formset.empty_form.field_type }}
+    </div>
+    <div class="ps-field ps-options-field">
+      <label for="{{ formset.empty_form.options_text.id_for_label }}">{{ formset.empty_form.options_text.label }}</label>
+      {{ formset.empty_form.options_text }}
+      {% if formset.empty_form.options_text.help_text %}<small class="form-text">{{ formset.empty_form.options_text.help_text }}</small>{% endif %}
+    </div>
+    <div class="ps-field">
+      <label for="{{ formset.empty_form.help_text.id_for_label }}">{{ formset.empty_form.help_text.label }}</label>
+      {{ formset.empty_form.help_text }}
+    </div>
+    <div class="ps-check">
+      {{ formset.empty_form.is_required }}
+      <label for="{{ formset.empty_form.is_required.id_for_label }}">{{ formset.empty_form.is_required.label }}</label>
+    </div>
+    <div class="ps-check">
+      {{ formset.empty_form.is_active }}
+      <label for="{{ formset.empty_form.is_active.id_for_label }}">{{ formset.empty_form.is_active.label }}</label>
+    </div>
+  </div>
+</template>
+{% endblock %}
+
+{% block extra_js %}
+{{ block.super }}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const formList = document.getElementById('question-form-list');
+  const emptyFormTemplate = document.getElementById('empty-question-form');
+  const totalForms = document.getElementById('id_questions-TOTAL_FORMS');
+
+  function setupQuestionBlock(block) {
+    const deleteField = block.querySelector('input[name$="-DELETE"]');
+    if (deleteField && deleteField.checked) {
+      block.hidden = true;
+      return;
+    }
+
+    const typeField = block.querySelector('select[name$="-field_type"]');
+    const optionsField = block.querySelector('.ps-options-field');
+    if (!typeField || !optionsField) return;
+
+    function updateOptionsVisibility() {
+      optionsField.hidden = !['select', 'radio', 'multiselect'].includes(typeField.value);
+    }
+
+    typeField.addEventListener('change', updateOptionsVisibility);
+    updateOptionsVisibility();
+  }
+
+  formList.querySelectorAll('.ps-question-block').forEach(setupQuestionBlock);
+  totalForms.value = formList.querySelectorAll('.ps-question-block').length;
+
+  document.querySelectorAll('.add-question-button').forEach(function (addButton) {
+    addButton.addEventListener('click', function () {
+      const formIndex = Number(totalForms.value);
+      const newBlock = document.createElement('div');
+      newBlock.innerHTML = emptyFormTemplate.innerHTML.replace(/__prefix__/g, formIndex);
+      const questionBlock = newBlock.firstElementChild;
+
+      const emptyMessage = document.getElementById('no-questions-message');
+      if (emptyMessage) emptyMessage.hidden = true;
+      questionBlock.querySelector('.ps-question-heading').textContent = 'New question';
+      formList.appendChild(questionBlock);
+      totalForms.value = formIndex + 1;
+      setupQuestionBlock(questionBlock);
+      questionBlock.querySelector('textarea[name$="-question_text"]').focus();
+    });
+  });
+
+  formList.addEventListener('click', function (event) {
+    const removeButton = event.target.closest('.remove-question-button');
+    if (!removeButton) return;
+
+    const questionBlock = removeButton.closest('.ps-question-block');
+    const deleteField = questionBlock.querySelector('input[name$="-DELETE"]');
+    if (deleteField) deleteField.checked = true;
+    questionBlock.hidden = true;
+  });
+});
+</script>
+{% endblock %}
