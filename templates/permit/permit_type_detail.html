@@ -1,7 +1,10 @@
 {% extends 'base/base.html' %}
 
 {% block title %}{{ permit_type.name }} | Permit Type{% endblock %}
-
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'permit:permit_type_list' %}">Permit Types</a></li>
+<li class="breadcrumb-item active" aria-current="page">{{ permit_type.name }}</li>
+{% endblock %}
 {% block extra_css %}
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
@@ -280,12 +283,54 @@
 
   /* ===== SECTION LIST ===== */
   .pt-page .pt-section {
-    border-top: 1px solid var(--pt-line);
+    margin: 14px 18px;
+    border: 1px solid var(--pt-line);
+    border-radius: var(--pt-radius-sm);
+    background: var(--pt-card);
+    box-shadow: var(--pt-shadow);
     padding: 18px 22px;
-    transition: background 0.2s ease;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
   }
-  .pt-page .pt-section:first-child { border-top: 0; }
-  .pt-page .pt-section:hover { background: #fafbfc; }
+  .pt-page .pt-section:hover {
+    border-color: rgba(13, 148, 136, 0.35);
+    box-shadow: var(--pt-shadow-hover);
+    transform: translateY(-1px);
+  }
+  .pt-page .pt-section-dragging {
+    opacity: 0.5;
+    transform: scale(0.99);
+  }
+  .pt-page .pt-section-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .pt-page .pt-drag-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    padding: 0;
+    border: 1px solid var(--pt-line);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--pt-muted);
+    cursor: grab;
+    user-select: none;
+  }
+  .pt-page .pt-drag-handle:active { cursor: grabbing; }
+  .pt-page .pt-drag-handle:focus-visible {
+    outline: 2px solid var(--pt-teal);
+    outline-offset: 2px;
+  }
+  .pt-page .pt-reorder-status {
+    display: inline-block;
+    min-height: 1.2em;
+    color: var(--pt-muted);
+    font-size: 0.78rem;
+  }
 
   .pt-page .pt-section-top {
     display: flex;
@@ -439,7 +484,7 @@
     }
     .pt-page .pt-card-head .pt-btn { width: 100%; justify-content: center; }
     .pt-page .pt-card-body { padding: 15px 16px; }
-    .pt-page .pt-section { padding: 15px 16px; }
+    .pt-page .pt-section { margin: 12px; padding: 15px 16px; }
     .pt-page .pt-section-top { flex-direction: column; align-items: stretch; }
     .pt-page .pt-section-actions { width: 100%; }
     .pt-page .pt-section-actions .pt-btn { flex: 1; justify-content: center; }
@@ -457,17 +502,6 @@
 
 {% block content %}
 <div class="container-fluid pt-page">
-
-  <nav aria-label="breadcrumb">
-    <ol class="breadcrumb">
-      <li class="breadcrumb-item"><a href="{% url 'permit:permit_type_list' %}">Permit Types</a></li>
-      <li class="breadcrumb-item active" aria-current="page">{{ permit_type.name }}</li>
-    </ol>
-  </nav>
-
-  <!-- ========================================================== -->
-  <!-- PAGE HEADER                                                -->
-  <!-- ========================================================== -->
   <header class="pt-header">
     <div class="pt-header-left">
       <div class="pt-header-icon">
@@ -564,11 +598,20 @@
       </a>
     </div>
 
+    <span class="pt-reorder-status" role="status" aria-live="polite"></span>
+    <form id="pt-reorder-token" hidden>{% csrf_token %}</form>
+    <div class="pt-section-list" data-reorder-url="{% url 'permit:permit_section_reorder' permit_type.pk %}">
     {% for section in sections %}
-      <article class="pt-section">
+      <article class="pt-section" data-section-id="{{ section.pk }}">
         <div class="pt-section-top">
           <div class="pt-section-info">
-            <h3>{{ section.name }}</h3>
+            <div class="pt-section-heading">
+              <button type="button" class="pt-drag-handle" draggable="true"
+                      aria-label="Drag to reorder {{ section.name }}" title="Drag to reorder">
+                <i class="fas fa-grip-vertical" aria-hidden="true"></i>
+              </button>
+              <h3>{{ section.name }}</h3>
+            </div>
             {% if section.description %}
               <div class="pt-section-desc">{{ section.description|linebreaksbr }}</div>
             {% endif %}
@@ -636,7 +679,97 @@
         </a>
       </div>
     {% endfor %}
+    </div>
   </section>
 
 </div>
 {% endblock %}
+
+{% block extra_js %}
+{{ block.super }}
+<script>
+  (() => {
+    const sectionList = document.querySelector('.pt-section-list');
+    if (!sectionList) return;
+
+    const status = document.querySelector('.pt-reorder-status');
+    const csrfToken = document.querySelector('#pt-reorder-token [name="csrfmiddlewaretoken"]').value;
+    let draggedSection = null;
+    let originalOrder = null;
+    let saving = false;
+
+    const getSectionIds = () =>
+      Array.from(sectionList.querySelectorAll('.pt-section'), section => Number(section.dataset.sectionId));
+
+    const restoreOrder = sectionIds => {
+      const sections = new Map(
+        Array.from(sectionList.querySelectorAll('.pt-section'), section => [Number(section.dataset.sectionId), section])
+      );
+      sectionIds.forEach(sectionId => {
+        const section = sections.get(sectionId);
+        if (section) sectionList.appendChild(section);
+      });
+    };
+
+    sectionList.addEventListener('dragstart', event => {
+      const handle = event.target.closest('.pt-drag-handle');
+      if (!handle || saving) {
+        event.preventDefault();
+        return;
+      }
+
+      draggedSection = handle.closest('.pt-section');
+      originalOrder = getSectionIds();
+      draggedSection.classList.add('pt-section-dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', draggedSection.dataset.sectionId);
+    });
+
+    sectionList.addEventListener('dragover', event => {
+      if (!draggedSection) return;
+      event.preventDefault();
+      const target = event.target.closest('.pt-section');
+      if (!target || target === draggedSection) return;
+
+      const insertAfter = event.clientY > target.getBoundingClientRect().top + target.offsetHeight / 2;
+      sectionList.insertBefore(draggedSection, insertAfter ? target.nextSibling : target);
+    });
+
+    sectionList.addEventListener('dragend', () => {
+      if (!draggedSection) return;
+      draggedSection.classList.remove('pt-section-dragging');
+      draggedSection = null;
+
+      const previousOrder = originalOrder;
+      originalOrder = null;
+      const newOrder = getSectionIds();
+      if (newOrder.some((sectionId, index) => sectionId !== previousOrder[index])) {
+        saveOrder(newOrder, previousOrder);
+      }
+    });
+
+    async function saveOrder(sectionIds, previousOrder) {
+      saving = true;
+      status.textContent = 'Saving section order...';
+      try {
+        const response = await fetch(sectionList.dataset.reorderUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken
+          },
+          body: JSON.stringify({ section_ids: sectionIds })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to save section order.');
+        status.textContent = 'Section order saved.';
+      } catch (error) {
+        restoreOrder(previousOrder);
+        status.textContent = 'Could not save section order. Please try again.';
+      } finally {
+        saving = false;
+      }
+    }
+  })();
+</script>
+{% endblock extra_js %}

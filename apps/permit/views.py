@@ -4,7 +4,7 @@ from django.urls import reverse, reverse_lazy
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from .models import *
-from django.db.models import Q, Prefetch, Count
+from django.db.models import Q, Prefetch, Count, Max
 from .forms import *
 from django.utils import timezone
 from django.http import JsonResponse
@@ -105,6 +105,41 @@ class PermitTypeDetailView(LoginRequiredMixin, DetailView):
         return context
 
 
+class PermitSectionReorderView(LoginRequiredMixin, View):
+    def post(self, request, pk):
+        permit_type = get_object_or_404(PermitType, pk=pk)
+
+        try:
+            payload = json.loads(request.body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return JsonResponse({'error': 'Invalid section order.'}, status=400)
+
+        section_ids = payload.get('section_ids') if isinstance(payload, dict) else None
+        if not isinstance(section_ids, list) or any(
+            type(section_id) is not int or section_id < 1
+            for section_id in section_ids
+        ):
+            return JsonResponse({'error': 'Invalid section order.'}, status=400)
+
+        with transaction.atomic():
+            sections = list(
+                PermitSection.objects.select_for_update().filter(permit_type=permit_type)
+            )
+            sections_by_id = {section.pk: section for section in sections}
+            if len(section_ids) != len(sections_by_id) or set(section_ids) != set(sections_by_id):
+                return JsonResponse({'error': 'Invalid section order.'}, status=400)
+
+            ordered_sections = []
+            for display_order, section_id in enumerate(section_ids):
+                section = sections_by_id[section_id]
+                section.display_order = display_order
+                ordered_sections.append(section)
+            if ordered_sections:
+                PermitSection.objects.bulk_update(ordered_sections, ['display_order'])
+
+        return JsonResponse({'success': True})
+
+
 # PERMIT SECTION CREATE VIEW
 class PermitSectionCreateView(LoginRequiredMixin, CreateView):
     model = PermitSection
@@ -120,6 +155,10 @@ class PermitSectionCreateView(LoginRequiredMixin, CreateView):
 
     def form_valid(self, form):
         form.instance.permit_type = self.permit_type
+        max_display_order = PermitSection.objects.filter(
+            permit_type=self.permit_type
+        ).aggregate(max_order=Max('display_order'))['max_order']
+        form.instance.display_order = 0 if max_display_order is None else max_display_order + 1
         response = super().form_valid(form)
         messages.success(self.request, "Section created successfully.")
         return response

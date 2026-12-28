@@ -10,6 +10,7 @@ urlpatterns = [
     path('permit-types/<int:pk>/edit/', PermitTypeUpdateView.as_view(), name='permit_type_update'),
     path('permit-types/<int:pk>/delete/', PermitTypeDeleteView.as_view(), name='permit_type_delete'),
     path('types/<int:pk>/', PermitTypeDetailView.as_view(), name='permit_type_detail'),
+    path('types/<int:pk>/sections/reorder/', PermitSectionReorderView.as_view(), name='permit_section_reorder'),
     path('types/<int:permit_type_pk>/sections/add/',PermitSectionCreateView.as_view(),name='permit_section_create'),
     path('types/<int:permit_type_pk>/sections/<int:pk>/edit/', PermitSectionUpdateView.as_view(), name='permit_section_update'),
     path('types/<int:permit_type_pk>/sections/<int:section_pk>/questions/', PermitQuestionManageView.as_view(), name='permit_question_manage'),

@@ -89,12 +89,16 @@ class PermitSection(models.Model):
     permit_type = models.ForeignKey(PermitType, on_delete=models.CASCADE, related_name='sections')
     name = models.CharField(max_length=150)
     description = models.TextField(blank=True, help_text="Optional description of this section.")
+    display_order = models.PositiveIntegerField(
+        default=0,
+        help_text="Controls the order in which sections appear."
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ['created_at', 'id']
+        ordering = ['display_order', 'id']
         verbose_name = 'Permit Section'
         verbose_name_plural = 'Permit Sections'
 
