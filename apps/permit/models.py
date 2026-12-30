@@ -282,6 +282,7 @@ class Permit(models.Model):
     )
     hazards = models.JSONField(default=list, blank=True)
     safety_measures = models.TextField(blank=True, null=True)
+    custom_answers = models.JSONField(default=dict, blank=True)
 
     #check list fields
     plant_running = yes_no_na_field()
