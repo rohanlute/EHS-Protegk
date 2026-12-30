@@ -282,10 +282,12 @@ class PermitCreateView(LoginRequiredMixin, CreateView):
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs['user'] = self.request.user
+        kwargs['include_custom_questions'] = True
         return kwargs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context['custom_sections'] = context['form'].custom_sections
 
         if self.request.method == "POST":
             context['contractor_formset'] = PermitContractorFormSet(
@@ -302,7 +304,7 @@ class PermitCreateView(LoginRequiredMixin, CreateView):
         return context
 
     def form_valid(self, form):
-        context = self.get_context_data()
+        context = self.get_context_data(form=form)
         contractor_formset = context['contractor_formset']
         attachment_formset = context['attachment_formset']
 
@@ -685,10 +687,6 @@ class PermitAnalyticsDashboardView(LoginRequiredMixin, TemplateView):
         })
         return context
 
-from django.shortcuts import redirect
-from django.contrib import messages
-from django.utils import timezone
-
 class PermitDetailView(LoginRequiredMixin, DetailView):
     model = Permit
     template_name = 'permit/permit_detail.html'
@@ -738,11 +736,13 @@ class PermitUpdateView(LoginRequiredMixin, UpdateView):
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs['user'] = self.request.user
+        kwargs['include_custom_questions'] = True
         return kwargs
 
     # Context (Formsets + hazards)
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context['custom_sections'] = context['form'].custom_sections
 
         if self.request.POST:
             context['contractor_formset'] = PermitContractorFormSet(
@@ -773,7 +773,7 @@ class PermitUpdateView(LoginRequiredMixin, UpdateView):
 
     # MAIN SAVE LOGIC
     def form_valid(self, form):
-        context = self.get_context_data()
+        context = self.get_context_data(form=form)
         contractor_formset = context['contractor_formset']
         attachment_formset = context['attachment_formset']
 
